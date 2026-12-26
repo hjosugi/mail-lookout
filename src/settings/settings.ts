@@ -12,9 +12,15 @@
 import "../dialog/dialog.css"
 
 import { defaultConfig } from "../config/defaults"
+import {
+  MAX_CUSTOM_CHECK_LENGTH,
+  MAX_CUSTOM_CHECKS,
+  parseCustomChecks,
+} from "../config/customChecks"
 import { currentSettings, saveSettings, clearSettings } from "../office/userSettings"
 import { listWaiting } from "../office/reviewProgress"
 import { getMessages, resolveLocale } from "../i18n/catalog"
+import { formatRemaining } from "../i18n/duration"
 import type { LocaleTag } from "../i18n/catalog"
 import type { Messages } from "../i18n/types"
 import { delayMinutesToSeconds, secondsToDelayMinutes } from "../config/delayMinutes"
@@ -24,15 +30,11 @@ import { buildFirstRunView } from "../taskpane/firstRunView"
 /** Domains may be entered one per line or separated by commas/semicolons. */
 const DOMAIN_SEPARATORS = /[\n,;]+/
 
-/** Format a remaining duration as "M:SS" once past a minute, else "Ns". */
-function formatRemaining(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return minutes > 0 ? `${minutes}:${String(seconds).padStart(2, "0")}` : `${seconds}s`
-}
-
 /** Build the live "waiting to send" list, or an empty-state line. */
-function buildWaitingSection(messages: Messages): { element: HTMLElement; refresh: () => void } {
+function buildWaitingSection(
+  messages: Messages,
+  locale: LocaleTag,
+): { element: HTMLElement; refresh: () => void } {
   const section = el("div", "so-set-waiting")
   const refresh = (): void => {
     const items = listWaiting()
@@ -50,7 +52,7 @@ function buildWaitingSection(messages: Messages): { element: HTMLElement; refres
           "span",
           "so-waiting-meta",
           `${messages.waiting.recipients(item.recipientCount)} · ${messages.waiting.remaining(
-            formatRemaining(Math.max(0, Math.ceil((item.deadline - Date.now()) / 1000))),
+            formatRemaining(Math.max(0, Math.ceil((item.deadline - Date.now()) / 1000)), locale),
           )}`,
         ),
       )
@@ -107,7 +109,7 @@ function start(locale: LocaleTag, root: HTMLElement): void {
   const messages = all.settings
 
   const domains = el("textarea", "so-set-input")
-  domains.rows = 6
+  domains.rows = 3
   domains.spellcheck = false
   const delay = el("input", "so-set-input so-set-delay")
   delay.type = "number"
@@ -119,23 +121,69 @@ function start(locale: LocaleTag, root: HTMLElement): void {
 
   const recipients = toggle(messages.requireRecipients)
   const attachments = toggle(messages.requireAttachments)
+  const subject = toggle(messages.requireSubject)
   const body = toggle(messages.requireBody)
+  const custom = el("textarea", "so-set-input")
+  custom.rows = 4
+  custom.placeholder = messages.customChecksExample
+  const limit = messages.customChecksLimit(MAX_CUSTOM_CHECKS, MAX_CUSTOM_CHECK_LENGTH)
+  const customField = field(all.sections.customChecks, custom, messages.customChecksHint)
+  const limits = el("span", "so-set-hint", limit)
+  limits.id = "custom-checks-limit"
+  custom.setAttribute("aria-label", all.sections.customChecks)
+  custom.setAttribute("aria-describedby", limits.id)
+  customField.append(limits)
+  const clearCustomError = (): void => {
+    custom.removeAttribute("aria-invalid")
+    limits.classList.remove("so-set-error")
+  }
+  custom.addEventListener("input", clearCustomError)
   const sendAnyway = toggle(messages.allowSendAnyway)
 
-  const fill = (): void => {
-    const current = currentSettings()
+  const fill = (): boolean => {
+    let current
+    try {
+      current = currentSettings()
+    } catch {
+      root.classList.remove("loading")
+      status.classList.add("so-set-error")
+      status.textContent = messages.loadFailed
+      root.replaceChildren(status)
+      return false
+    }
     domains.value = current.internalDomains.join("\n")
     delay.value = secondsToDelayMinutes(current.sendDelaySeconds)
     recipients.input.checked = current.requireRecipientConfirmation
     attachments.input.checked = current.requireAttachmentConfirmation
+    subject.input.checked = current.requireSubjectConfirmation
     body.input.checked = current.requireBodyConfirmation
+    custom.value = current.customChecks.join("\n")
+    clearCustomError()
     sendAnyway.input.checked = current.allowSendAnyway
+    return true
   }
-  fill()
+  if (!fill()) {
+    return
+  }
 
   const setStatus = (text: string, ok: boolean): void => {
     status.textContent = text
     status.classList.toggle("so-set-error", !ok)
+  }
+
+  const setBusy = (busy: boolean): void => {
+    for (const control of form.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement
+    >("input, textarea, button")) {
+      control.disabled = busy
+    }
+  }
+  const saved = (ok: boolean): void => {
+    setBusy(false)
+    if (ok && !fill()) {
+      return
+    }
+    setStatus(ok ? messages.saved : messages.saveFailed, ok)
   }
 
   const save = el("button", "so-button so-button-primary", messages.save)
@@ -150,37 +198,39 @@ function start(locale: LocaleTag, root: HTMLElement): void {
       setStatus(messages.invalid, false)
       return
     }
+    const customChecks = parseCustomChecks(custom.value)
+    if (!customChecks) {
+      custom.setAttribute("aria-invalid", "true")
+      limits.classList.add("so-set-error")
+      setStatus(limit, false)
+      custom.focus()
+      return
+    }
     const next = {
       internalDomains: list,
       sendDelaySeconds,
       requireRecipientConfirmation: recipients.input.checked,
       requireAttachmentConfirmation: attachments.input.checked,
+      requireSubjectConfirmation: subject.input.checked,
       requireBodyConfirmation: body.input.checked,
+      customChecks,
       allowSendAnyway: sendAnyway.input.checked,
     }
-    saveSettings(next, ok => {
-      if (ok) {
-        fill()
-        setStatus(messages.saved, true)
-      } else {
-        setStatus(messages.invalid, false)
-      }
-    })
+    setBusy(true)
+    saveSettings(next, saved)
   })
 
   const reset = el("button", "so-button so-button-secondary", messages.reset)
   reset.type = "button"
   reset.addEventListener("click", () => {
-    clearSettings(() => {
-      fill()
-      setStatus("", true)
-    })
+    setBusy(true)
+    clearSettings(saved)
   })
 
   const actions = el("div", "so-set-actions")
   actions.append(save, reset)
 
-  const waiting = buildWaitingSection(all)
+  const waiting = buildWaitingSection(all, locale)
 
   const form = el("div", "so-settings")
   form.append(
@@ -188,7 +238,12 @@ function start(locale: LocaleTag, root: HTMLElement): void {
     el("p", "so-set-intro", messages.intro),
     field(messages.domainsLabel, domains, messages.domainsHint),
     field(`${messages.delayLabel}（${messages.delayUnit}）`, delay, messages.delayHint),
-    group(messages.checksLabel, [recipients.row, attachments.row, body.row], messages.checksHint),
+    group(
+      messages.checksLabel,
+      [recipients.row, attachments.row, subject.row, body.row],
+      messages.checksHint,
+    ),
+    customField,
     // The limit line is not decoration: without it the checkbox reads as
     // "this add-in can never stop me", which is not what it does.
     group(
@@ -202,6 +257,7 @@ function start(locale: LocaleTag, root: HTMLElement): void {
     waiting.element,
   )
 
+  form.addEventListener("input", () => setStatus("", true))
   root.classList.remove("loading")
   root.replaceChildren(form)
   window.setInterval(waiting.refresh, 1000)
@@ -213,6 +269,8 @@ void Office.onReady(() => {
     return
   }
   const locale = resolveLocale(Office.context.displayLanguage, defaultConfig.fallbackLocale)
+  document.documentElement.lang = locale
+  document.title = `Mail Lookout — ${getMessages(locale).settings.title}`
   if (isFirstRunComplete()) {
     start(locale, root)
     return

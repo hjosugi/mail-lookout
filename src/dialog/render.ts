@@ -70,6 +70,7 @@ export interface DialogCallbacks {
   readonly onAttachmentToggle: (index: number, checked: boolean) => void
   readonly onSubjectToggle: (checked: boolean) => void
   readonly onBodyToggle: (checked: boolean) => void
+  readonly onCustomToggle: (index: number, checked: boolean) => void
   /** The user picked a different wait time before sending. */
   readonly onDelayChange: (seconds: number) => void
   readonly onSend: () => void
@@ -354,16 +355,21 @@ function buildSubjectSection(
   callbacks: DialogCallbacks,
   initial: ReviewState,
 ): HTMLElement {
-  const subjectText = model.subject.trim().length > 0 ? model.subject : messages.subject.empty
+  const empty = model.subject.trim().length === 0
+  const subjectText = empty ? messages.subject.empty : model.subject
   const children: Node[] = [
     el("h2", { className: "so-section-title", text: messages.sections.subject }),
     el("p", { className: "so-subject", text: subjectText }),
   ]
   if (model.requireSubjectConfirmation) {
     children.push(
-      buildCheckbox(messages.subject.confirmEmpty, initial.subjectConfirmed, checked => {
-        callbacks.onSubjectToggle(checked)
-      }),
+      buildCheckbox(
+        empty ? messages.subject.confirmEmpty : messages.subject.confirm,
+        initial.subjectConfirmed,
+        checked => {
+          callbacks.onSubjectToggle(checked)
+        },
+      ),
     )
   }
   return el("section", { className: "so-section" }, children)
@@ -511,6 +517,20 @@ export function renderDialog(
     buildSubjectSection(model, messages, callbacks, initial),
     buildBodySection(model, messages, callbacks, initial),
   )
+
+  if (model.customChecks.length > 0) {
+    const checks = model.customChecks.map((text, index) =>
+      buildCheckbox(text, initial.confirmedCustomChecks.has(index), checked => {
+        callbacks.onCustomToggle(index, checked)
+      }),
+    )
+    body.append(
+      el("section", { className: "so-section" }, [
+        el("h2", { className: "so-section-title", text: messages.sections.customChecks }),
+        ...checks,
+      ]),
+    )
+  }
 
   const footerChildren: Node[] = []
   if (showDelayControl) {

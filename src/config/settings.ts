@@ -12,6 +12,7 @@
  */
 
 import { defaultConfig } from "./defaults"
+import { customChecksSchema } from "./customChecks"
 import { configSchema, type Config } from "./types"
 
 /** The values exposed in the Settings pane. */
@@ -20,24 +21,20 @@ export interface UserSettings {
   readonly sendDelaySeconds: number
   readonly requireRecipientConfirmation: boolean
   readonly requireAttachmentConfirmation: boolean
+  readonly requireSubjectConfirmation: boolean
   readonly requireBodyConfirmation: boolean
+  readonly customChecks: readonly string[]
   readonly allowSendAnyway: boolean
 }
 
 /** Raw, possibly-invalid override values as they come out of storage. */
-interface SettingsOverrides {
-  readonly internalDomains?: unknown
-  readonly sendDelaySeconds?: unknown
-  readonly requireRecipientConfirmation?: unknown
-  readonly requireAttachmentConfirmation?: unknown
-  readonly requireBodyConfirmation?: unknown
-  readonly allowSendAnyway?: unknown
-}
+type SettingsOverrides = { readonly [K in keyof UserSettings]?: unknown }
 
 /** The boolean settings, listed once so the overlay cannot miss one. */
 const booleanKeys = [
   "requireRecipientConfirmation",
   "requireAttachmentConfirmation",
+  "requireSubjectConfirmation",
   "requireBodyConfirmation",
   "allowSendAnyway",
 ] as const
@@ -62,6 +59,10 @@ export function applySettings(overrides: SettingsOverrides): Config {
   const delay = asDelay(overrides.sendDelaySeconds)
   if (delay !== null) {
     merged.sendDelaySeconds = delay
+  }
+  const checks = customChecksSchema.safeParse(overrides.customChecks)
+  if (checks.success) {
+    merged.customChecks = checks.data
   }
   for (const key of booleanKeys) {
     const value = overrides[key]
@@ -88,9 +89,9 @@ export function normalizeSettings(settings: UserSettings): UserSettings {
     settings.internalDomains.map(domain => domain.trim().toLowerCase()).filter(Boolean),
   )
   const sendDelaySeconds = Math.max(0, Math.floor(settings.sendDelaySeconds))
-  const booleans = pickBooleans(settings)
-  configSchema.parse({ ...defaultConfig, internalDomains, sendDelaySeconds, ...booleans })
-  return { internalDomains, sendDelaySeconds, ...booleans }
+  return settingsFromConfig(
+    configSchema.parse({ ...defaultConfig, ...settings, internalDomains, sendDelaySeconds }),
+  )
 }
 
 /** The effective settings (saved overrides, or the defaults). */
@@ -98,6 +99,7 @@ export function settingsFromConfig(config: Config): UserSettings {
   return {
     internalDomains: config.internalDomains,
     sendDelaySeconds: config.sendDelaySeconds,
+    customChecks: config.customChecks,
     ...pickBooleans(config),
   }
 }
@@ -107,6 +109,7 @@ function pickBooleans(source: Record<BooleanKey, boolean>): Record<BooleanKey, b
   return {
     requireRecipientConfirmation: source.requireRecipientConfirmation,
     requireAttachmentConfirmation: source.requireAttachmentConfirmation,
+    requireSubjectConfirmation: source.requireSubjectConfirmation,
     requireBodyConfirmation: source.requireBodyConfirmation,
     allowSendAnyway: source.allowSendAnyway,
   }
@@ -130,7 +133,7 @@ function asDomains(value: unknown): string[] | null {
 }
 
 function asDelay(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
+  return typeof value === "number" && Number.isSafeInteger(Math.floor(value)) && value >= 0
     ? Math.floor(value)
     : null
 }

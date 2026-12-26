@@ -37,11 +37,26 @@
   xsi:type="MailApp">
 
   <Id>7888d7db-1c99-4e49-a191-ea73f4088740</Id>
-  <Version>1.1.17.0</Version>
+  <Version>1.2.0.0</Version>
   <ProviderName>Avishai Kofun</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Mail Lookout" />
-  <Description DefaultValue="Review recipients, attachments, and body before an email is sent." />
+  <Description DefaultValue="Review recipients, subject, attachments and body before sending.">
+    <Override Locale="ja-JP" Value="送信前に宛先、件名、添付ファイル、本文を確認できます。" />
+    <Override Locale="zh-CN" Value="发送前检查收件人、主题、附件和正文。" />
+    <Override Locale="zh-SG" Value="发送前检查收件人、主题、附件和正文。" />
+    <Override Locale="zh-TW" Value="傳送前檢查收件者、主旨、附件和內文。" />
+    <Override Locale="zh-HK" Value="傳送前檢查收件者、主旨、附件和內文。" />
+    <Override Locale="ko-KR" Value="보내기 전에 받는 사람, 제목, 첨부 파일, 본문을 확인하세요." />
+    <Override Locale="de-DE" Value="Prüfen Sie vor dem Senden Empfänger, Betreff, Anlagen und Text." />
+    <Override Locale="de-AT" Value="Prüfen Sie vor dem Senden Empfänger, Betreff, Anlagen und Text." />
+    <Override Locale="de-CH" Value="Prüfen Sie vor dem Senden Empfänger, Betreff, Anlagen und Text." />
+    <Override Locale="fr-FR" Value="Vérifiez les destinataires, l’objet, les pièces jointes et le texte avant l’envoi." />
+    <Override Locale="fr-CA" Value="Vérifiez les destinataires, l’objet, les pièces jointes et le texte avant l’envoi." />
+    <Override Locale="es-ES" Value="Revisa destinatarios, asunto, datos adjuntos y texto antes del envío." />
+    <Override Locale="es-MX" Value="Revisa destinatarios, asunto, datos adjuntos y texto antes del envío." />
+    <Override Locale="pt-BR" Value="Confira os destinatários, o assunto, os anexos e o texto antes de enviar." />
+  </Description>
   <IconUrl DefaultValue="https://localhost:3000/assets/icon-64.png" />
   <HighResolutionIconUrl DefaultValue="https://localhost:3000/assets/icon-128.png" />
   <SupportUrl DefaultValue="https://localhost:3000/support.html" />
@@ -184,13 +199,73 @@
 
         <bt:ShortStrings>
           <bt:String id="ReviewGroup.Label" DefaultValue="Mail Lookout" />
-          <bt:String id="ReviewPaneButton.Label" DefaultValue="Open review" />
-          <bt:String id="SettingsButton.Label" DefaultValue="Settings" />
+          <bt:String id="ReviewPaneButton.Label" DefaultValue="Open review">
+            <bt:Override Locale="ja-JP" Value="確認画面を開く" />
+            <bt:Override Locale="zh-CN" Value="打开检查清单" />
+            <bt:Override Locale="zh-SG" Value="打开检查清单" />
+            <bt:Override Locale="zh-TW" Value="開啟檢查清單" />
+            <bt:Override Locale="zh-HK" Value="開啟檢查清單" />
+            <bt:Override Locale="ko-KR" Value="확인 목록 열기" />
+            <bt:Override Locale="de-DE" Value="Prüfung öffnen" />
+            <bt:Override Locale="de-AT" Value="Prüfung öffnen" />
+            <bt:Override Locale="de-CH" Value="Prüfung öffnen" />
+            <bt:Override Locale="fr-FR" Value="Vérifier" />
+            <bt:Override Locale="fr-CA" Value="Vérifier" />
+            <bt:Override Locale="es-ES" Value="Abrir revisión" />
+            <bt:Override Locale="es-MX" Value="Abrir revisión" />
+            <bt:Override Locale="pt-BR" Value="Abrir revisão" />
+          </bt:String>
+          <bt:String id="SettingsButton.Label" DefaultValue="Settings">
+            <bt:Override Locale="ja-JP" Value="設定" />
+            <bt:Override Locale="zh-CN" Value="设置" />
+            <bt:Override Locale="zh-SG" Value="设置" />
+            <bt:Override Locale="zh-TW" Value="設定" />
+            <bt:Override Locale="zh-HK" Value="設定" />
+            <bt:Override Locale="ko-KR" Value="설정" />
+            <bt:Override Locale="de-DE" Value="Einstellungen" />
+            <bt:Override Locale="de-AT" Value="Einstellungen" />
+            <bt:Override Locale="de-CH" Value="Einstellungen" />
+            <bt:Override Locale="fr-FR" Value="Paramètres" />
+            <bt:Override Locale="fr-CA" Value="Paramètres" />
+            <bt:Override Locale="es-ES" Value="Configuración" />
+            <bt:Override Locale="es-MX" Value="Configuración" />
+            <bt:Override Locale="pt-BR" Value="Configurações" />
+          </bt:String>
         </bt:ShortStrings>
 
         <bt:LongStrings>
-          <bt:String id="ReviewPaneButton.Tooltip" DefaultValue="Open the Mail Lookout review pane." />
-          <bt:String id="SettingsButton.Tooltip" DefaultValue="Edit Mail Lookout settings: internal domains and the default wait." />
+          <bt:String id="ReviewPaneButton.Tooltip" DefaultValue="Open the Mail Lookout review pane.">
+            <bt:Override Locale="ja-JP" Value="Mail Lookout の送信前確認を開きます。" />
+            <bt:Override Locale="zh-CN" Value="打开 Mail Lookout 的发送前检查清单。" />
+            <bt:Override Locale="zh-SG" Value="打开 Mail Lookout 的发送前检查清单。" />
+            <bt:Override Locale="zh-TW" Value="開啟 Mail Lookout 的傳送前檢查清單。" />
+            <bt:Override Locale="zh-HK" Value="開啟 Mail Lookout 的傳送前檢查清單。" />
+            <bt:Override Locale="ko-KR" Value="Mail Lookout에서 보내기 전 확인 목록을 엽니다." />
+            <bt:Override Locale="de-DE" Value="Öffnen Sie die Prüfliste von Mail Lookout." />
+            <bt:Override Locale="de-AT" Value="Öffnen Sie die Prüfliste von Mail Lookout." />
+            <bt:Override Locale="de-CH" Value="Öffnen Sie die Prüfliste von Mail Lookout." />
+            <bt:Override Locale="fr-FR" Value="Ouvrir la liste de vérification de Mail Lookout." />
+            <bt:Override Locale="fr-CA" Value="Ouvrir la liste de vérification de Mail Lookout." />
+            <bt:Override Locale="es-ES" Value="Abre el panel de revisión de Mail Lookout." />
+            <bt:Override Locale="es-MX" Value="Abre el panel de revisión de Mail Lookout." />
+            <bt:Override Locale="pt-BR" Value="Abrir o painel de revisão do Mail Lookout." />
+          </bt:String>
+          <bt:String id="SettingsButton.Tooltip" DefaultValue="Set internal domains, required checks and the default wait.">
+            <bt:Override Locale="ja-JP" Value="社内ドメイン、確認項目、送信待ち時間を設定します。" />
+            <bt:Override Locale="zh-CN" Value="设置内部域名、检查项和默认等待时间。" />
+            <bt:Override Locale="zh-SG" Value="设置内部域名、检查项和默认等待时间。" />
+            <bt:Override Locale="zh-TW" Value="設定內部網域、檢查項目和預設等候時間。" />
+            <bt:Override Locale="zh-HK" Value="設定內部網域、檢查項目和預設等候時間。" />
+            <bt:Override Locale="ko-KR" Value="내부 도메인, 확인 항목 및 기본 대기 시간을 설정합니다." />
+            <bt:Override Locale="de-DE" Value="Legen Sie interne Domänen, Prüfpunkte und Wartezeit fest." />
+            <bt:Override Locale="de-AT" Value="Legen Sie interne Domänen, Prüfpunkte und Wartezeit fest." />
+            <bt:Override Locale="de-CH" Value="Legen Sie interne Domänen, Prüfpunkte und Wartezeit fest." />
+            <bt:Override Locale="fr-FR" Value="Définir les domaines internes, les vérifications et le délai d’envoi." />
+            <bt:Override Locale="fr-CA" Value="Définir les domaines internes, les vérifications et le délai d’envoi." />
+            <bt:Override Locale="es-ES" Value="Configura dominios internos, comprobaciones y tiempo de espera." />
+            <bt:Override Locale="es-MX" Value="Configura dominios internos, comprobaciones y tiempo de espera." />
+            <bt:Override Locale="pt-BR" Value="Configure domínios internos, verificações e tempo de espera." />
+          </bt:String>
         </bt:LongStrings>
       </Resources>
 

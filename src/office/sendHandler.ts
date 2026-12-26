@@ -5,9 +5,8 @@
  *
  * This runs when the user presses Send. It collects the message,
  * builds the review model, and uses Outlook's built-in Smart Alerts
- * dialog to show a review summary. If the user returns to the draft
- * and presses Send again without changing the message, the send is
- * allowed.
+ * dialog to open the review pane. Confirmation is valid for one
+ * send of the same draft with the same required checks.
  *
  * Safety rules:
  *   - event.completed is called exactly once, always.
@@ -16,6 +15,7 @@
  *     without a confirmation.
  */
 
+import { defaultConfig } from "../config/defaults"
 import { loadConfig } from "./userSettings"
 import { buildReviewModel } from "../domain/review"
 import { collectSnapshot } from "./collect"
@@ -58,14 +58,12 @@ function completeOnce(
  */
 function failureOptions(
   locale: LocaleTag,
-  error: unknown,
   allowSendAnyway: boolean,
 ): Office.SmartAlertsEventCompletedOptions {
   const messages = getMessages(locale)
-  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
   return {
     allowEvent: false,
-    errorMessage: `${messages.cancel.notSent}\n\nMail Lookout error: ${detail.slice(0, 180)}`,
+    errorMessage: messages.cancel.notSent,
     cancelLabel: messages.cancel.returnLabel,
     sendModeOverride: sendModeOverrideFor(allowSendAnyway),
   }
@@ -78,10 +76,11 @@ function failureOptions(
  */
 export async function onMessageSendHandler(event: Office.AddinCommands.Event): Promise<void> {
   const complete = completeOnce(event)
-  const config = loadConfig()
-  const locale = resolveLocale(Office.context.displayLanguage, config.fallbackLocale)
-
+  let config = defaultConfig
+  let locale = config.fallbackLocale
   try {
+    locale = resolveLocale(Office.context.displayLanguage, config.fallbackLocale)
+    config = loadConfig()
     const item = Office.context.mailbox.item as Office.MessageCompose
     if (await hasScheduledDelivery(item)) {
       complete({ allowEvent: true })
@@ -90,7 +89,7 @@ export async function onMessageSendHandler(event: Office.AddinCommands.Event): P
 
     const snapshot = await collectSnapshot(item)
     const model = buildReviewModel(snapshot, config)
-    const fingerprint = snapshotFingerprint(snapshot)
+    const fingerprint = snapshotFingerprint(snapshot, model)
 
     if (!needsSmartAlertConfirmation(model) || consumeConfirmation(fingerprint)) {
       complete({ allowEvent: true })
@@ -108,6 +107,6 @@ export async function onMessageSendHandler(event: Office.AddinCommands.Event): P
   } catch (error) {
     // Last resort. Never send real mail without a confirmation.
     console.error("mail-lookout: unexpected error in send handler", error)
-    complete(failureOptions(locale, error, config.allowSendAnyway))
+    complete(failureOptions(locale, config.allowSendAnyway))
   }
 }

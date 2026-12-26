@@ -1,5 +1,7 @@
 /// <reference types="office-js" />
 
+import { browserStorage, type StorageLike } from "./browserStorage"
+export type { StorageLike } from "./browserStorage"
 import type { ReviewModel } from "../domain/review"
 import type { MessageSnapshot } from "../domain/types"
 import { getMessages } from "../i18n/catalog"
@@ -13,6 +15,8 @@ const CONFIRMATION_STORAGE_KEY = "mail-lookout:send-confirmations"
 // left-over (unconsumed) token — e.g. after a failed send — could let a
 // manual resend of the identical draft skip the review.
 const CONFIRMATION_TTL_MS = 2 * 60 * 1000
+// Separate browser runtimes can round their clocks differently.
+const CLOCK_SKEW_MS = 1000
 const MAX_ALERT_MESSAGE_LENGTH = 500
 export const REVIEW_PANE_COMMAND_ID = "ReviewPaneButton"
 
@@ -24,14 +28,14 @@ export const REVIEW_PANE_COMMAND_ID = "ReviewPaneButton"
  */
 type Confirmations = Record<string, number>
 
-let memoryConfirmations: Confirmations = {}
+const memoryConfirmations = new WeakMap<StorageLike, Confirmations>()
 
 function parseConfirmations(raw: string): Confirmations {
   const map: Confirmations = {}
   const parsed = JSON.parse(raw) as Record<string, unknown>
   if (typeof parsed === "object" && parsed !== null) {
     for (const [fingerprint, expiresAt] of Object.entries(parsed)) {
-      if (typeof expiresAt === "number") {
+      if (typeof expiresAt === "number" && Number.isSafeInteger(expiresAt)) {
         map[fingerprint] = expiresAt
       }
     }
@@ -42,42 +46,52 @@ function parseConfirmations(raw: string): Confirmations {
 function pruneExpired(map: Confirmations, now: number): Confirmations {
   for (const fingerprint of Object.keys(map)) {
     const expiresAt = map[fingerprint]
-    if (expiresAt === undefined || expiresAt < now) {
+    if (
+      expiresAt === undefined ||
+      expiresAt < now ||
+      expiresAt > now + CONFIRMATION_TTL_MS + CLOCK_SKEW_MS
+    ) {
       delete map[fingerprint]
     }
   }
   return map
 }
 
-function readConfirmations(storage: StorageLike, now: number): Confirmations {
-  let map: Confirmations
+function readConfirmations(
+  storage: StorageLike,
+  now: number,
+): { map: Confirmations; volatile: boolean } {
+  let raw: string | null
   try {
-    const raw = storage.getItem(CONFIRMATION_STORAGE_KEY)
-    map = raw ? parseConfirmations(raw) : {}
+    raw = storage.getItem(CONFIRMATION_STORAGE_KEY)
   } catch {
-    // Storage unavailable: fall back to the in-memory copy.
-    map = { ...memoryConfirmations }
+    return { map: pruneExpired(memoryConfirmations.get(storage) ?? {}, now), volatile: true }
   }
-  return pruneExpired(map, now)
+  memoryConfirmations.delete(storage)
+  try {
+    return { map: pruneExpired(raw ? parseConfirmations(raw) : {}, now), volatile: false }
+  } catch {
+    // Never resurrect an approval from memory after a corrupt read.
+    return { map: {}, volatile: false }
+  }
 }
 
-function writeConfirmations(storage: StorageLike, map: Confirmations): void {
-  memoryConfirmations = map
+function writeConfirmations(storage: StorageLike, map: Confirmations, volatile: boolean): boolean {
+  if (volatile) {
+    memoryConfirmations.set(storage, map)
+    return true
+  }
   try {
     if (Object.keys(map).length === 0) {
       storage.removeItem(CONFIRMATION_STORAGE_KEY)
     } else {
       storage.setItem(CONFIRMATION_STORAGE_KEY, JSON.stringify(map))
     }
+    return true
   } catch {
-    // The in-memory fallback still covers a reused event runtime.
+    // A persistent approval that we cannot remove is not a one-use approval.
+    return false
   }
-}
-
-export interface StorageLike {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
-  removeItem(key: string): void
 }
 
 export function needsSmartAlertConfirmation(model: ReviewModel): boolean {
@@ -86,44 +100,52 @@ export function needsSmartAlertConfirmation(model: ReviewModel): boolean {
     model.requireRecipientConfirmation ||
     model.requireAttachmentConfirmation ||
     model.requireBodyConfirmation ||
+    model.customChecks.length > 0 ||
     model.warnings.length > 0
   )
 }
 
-export function snapshotFingerprint(snapshot: MessageSnapshot): string {
+/** Bind saved ticks, countdowns and one-use confirmations to the same checklist. */
+export function snapshotFingerprint(snapshot: MessageSnapshot, model: ReviewModel): string {
   const raw = JSON.stringify({
     subject: snapshot.subject,
+    externalEmails: model.externalEmails,
+    defaultDelay: model.sendDelaySeconds,
     body: snapshot.body,
+    replyBody: snapshot.replyBody,
     senderEmail: snapshot.senderEmail,
     recipients: snapshot.recipients,
     attachments: snapshot.attachments,
+    requireRecipients: model.requireRecipientConfirmation,
+    requireAttachments: model.requireAttachmentConfirmation,
+    requireSubject: model.requireSubjectConfirmation,
+    requireBody: model.requireBodyConfirmation,
+    customChecks: model.customChecks,
   })
-  return `v1:${hashString(raw)}`
+  return `v3:${snapshot.sessionId ?? ""}:${hashString(raw)}`
 }
 
 export function rememberConfirmation(
   fingerprint: string,
-  storage: StorageLike = window.localStorage,
+  storage: StorageLike = browserStorage,
   now = Date.now(),
-): void {
-  const map = readConfirmations(storage, now)
+): boolean {
+  const { map, volatile } = readConfirmations(storage, now)
   map[fingerprint] = now + CONFIRMATION_TTL_MS
-  writeConfirmations(storage, map)
+  return writeConfirmations(storage, map, volatile) && !volatile
 }
 
 export function consumeConfirmation(
   fingerprint: string,
-  storage: StorageLike = window.localStorage,
+  storage: StorageLike = browserStorage,
   now = Date.now(),
 ): boolean {
-  const map = readConfirmations(storage, now)
-  const expiresAt = map[fingerprint]
-  const valid = typeof expiresAt === "number" && expiresAt >= now
-  if (fingerprint in map) {
-    delete map[fingerprint]
-    writeConfirmations(storage, map)
+  const { map, volatile } = readConfirmations(storage, now)
+  if (!Object.hasOwn(map, fingerprint)) {
+    return false
   }
-  return valid
+  delete map[fingerprint]
+  return writeConfirmations(storage, map, volatile)
 }
 
 /**

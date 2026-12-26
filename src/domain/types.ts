@@ -41,10 +41,14 @@ export interface Attachment {
  * builds it; the domain layer reads it.
  */
 export interface MessageSnapshot {
+  /** Per-item identifier in Outlook compose sessions that support SessionData. */
+  readonly sessionId?: string
   /** The subject line. */
   readonly subject: string
-  /** The body as plain text. */
+  /** The full plain-text body, including quoted history, for change detection. */
   readonly body: string
+  /** Only used to avoid counting a mention in a quoted message as a missing file. */
+  readonly replyBody?: string
   /** All recipients across To, Cc, and Bcc. */
   readonly recipients: readonly FieldRecipient[]
   /** All attachments, inline and real. */

@@ -1,13 +1,12 @@
 /**
  * The configuration shape.
  *
- * This add-in keeps its config in code, not in a settings pane.
- * For an organization, shipping one config file is simpler to
- * deploy and review than a per-user UI. Fork defaults.ts to change
- * behavior.
+ * Defaults come from defaults.ts. The Settings pane lets users override
+ * the subset listed in settings.ts for their own mailbox.
  */
 
 import { z } from "zod"
+import { customChecksSchema } from "./customChecks"
 
 import { supportedLocales } from "../i18n/catalog"
 import type { LocaleTag } from "../i18n/catalog"
@@ -16,14 +15,18 @@ import type { LocaleTag } from "../i18n/catalog"
 export interface Config {
   /** Domains treated as internal, for example ["avishaikofun.com"]. */
   readonly internalDomains: readonly string[]
-  /** Seconds to count down before the send button turns on. */
+  /** Seconds to wait after the user confirms the review. */
   readonly sendDelaySeconds: number
   /** Require a per-recipient check for every recipient across To/Cc/Bcc. */
   readonly requireRecipientConfirmation: boolean
   /** Require a check that attachments were reviewed. */
   readonly requireAttachmentConfirmation: boolean
+  /** Require an explicit check even when the subject isn't blank. */
+  readonly requireSubjectConfirmation: boolean
   /** Require a check that the body was reviewed. */
   readonly requireBodyConfirmation: boolean
+  /** User-written reminders, all mandatory in the review pane. */
+  readonly customChecks: readonly string[]
   /** Words that hint the body refers to an attachment. */
   readonly attachmentKeywords: readonly string[]
   /** Warn when the subject is empty. */
@@ -83,7 +86,9 @@ export const configSchema = z.object({
   sendDelaySeconds: z.number().int().min(0),
   requireRecipientConfirmation: z.boolean(),
   requireAttachmentConfirmation: z.boolean(),
+  requireSubjectConfirmation: z.boolean(),
   requireBodyConfirmation: z.boolean(),
+  customChecks: customChecksSchema,
   attachmentKeywords: z.array(z.string().min(1)),
   warnOnEmptySubject: z.boolean(),
   allowSendAnyway: z.boolean(),

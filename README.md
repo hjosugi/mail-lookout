@@ -47,11 +47,35 @@ It also raises two warnings:
 - **Forgotten attachment.** A warning when the body mentions an
   attachment ("see attached", "添付") but no file is attached.
 
-A **Settings** task pane lets each user adjust the internal domains
-and the default send-delay. Those are stored per user in Outlook
-roaming settings, so they follow the user across devices. Everything
-else — and the shipped defaults — lives in one config file,
-[`src/config/defaults.ts`](./src/config/defaults.ts).
+### Personalise your checklist
+
+Open **Mail Lookout → Settings** while composing a message. Select
+**Always confirm the subject** to require a tick even when the subject
+is filled in. With this option off, a blank subject still requires
+confirmation.
+
+Under **Custom checks**, enter one reminder per line. For an order,
+you could use the following reminders.
+
+```text
+Check the delivery date
+Verify the quantity
+Check the unit price
+Match the order reference
+```
+
+Select **Save**. To edit or remove a check, change or delete its line
+and save again. You can enter up to 20 lines of 120 characters each.
+Blank lines are ignored and duplicate reminders appear once.
+
+The review pane requires each reminder to be ticked on both internal
+and external messages, even if all other checks are off. You verify the
+details yourself. Mail Lookout does not validate figures or read the
+contents of attached documents.
+
+Outlook saves these preferences, internal domains and send delay in
+your mailbox. Reopen the review pane to pick up changed settings.
+Changing the required checks starts a fresh review of the draft.
 
 ## Screenshots
 
@@ -77,7 +101,7 @@ The built-in Smart Alerts message that opens the review:
 
 - New Outlook on Windows, or Outlook on the web.
 - Mailbox requirement set 1.15 or later.
-- Bun 1.3 or later for development.
+- For development, use the Bun version in [`.bun-version`](./.bun-version).
 
 This add-in does **not** run on Outlook mobile. See the limitations
 section for classic Outlook on Windows.
@@ -133,8 +157,8 @@ steps depend on the host:
 
 After sideloading, open a new message, fill in a recipient, and
 press Send. Outlook's Smart Alerts dialog should appear. Choose
-"Open review", check the required items in the task pane, then press
-Send again without changing the draft.
+**Open review**, tick the required items, then select **Send** in the
+review pane. Keep it open until the countdown finishes.
 
 ### Local emulator without Outlook
 
@@ -150,8 +174,9 @@ Vite prints. If port 3000 is busy, Vite will choose the next free
 port, for example `https://localhost:3001/emulator.html`. The
 emulator uses the same domain logic and dialog renderer as the
 Outlook send handler, but it does not load Office.js or call Outlook
-APIs. Edit the draft fields, switch scenarios, then click "Review
-send" to rebuild the dialog.
+APIs. Try **Always confirm the subject** and **Custom checks**, then
+select **Review send**. In the emulator, `example.com` is also internal
+so you can test both kinds of recipients. No email is sent.
 
 For Outlook sideloading, use `bun run dev:outlook`. The manifest is
 fixed to `https://localhost:3000`, so that script intentionally fails
@@ -163,16 +188,27 @@ if port 3000 is already in use.
 bun run check
 ```
 
-This runs, in order: lint (oxlint) and format check (oxfmt), type check
-on both tsconfigs, tests with coverage, the production build, and
-manifest validation. Each step must pass. Useful single steps:
+This runs lint, formatting, both TypeScript checks, tests with coverage and
+the production build. Coverage includes the domain, configuration, localisation
+and Office adapters. The browser suite exercises the built pages separately.
+
+After building, run `bun run test:browser` with Node.js and Chrome, Chromium
+or Brave installed. Set `MAIL_LOOKOUT_BROWSER` to an executable path if the
+browser is outside PATH. The suite intercepts network requests and supplies
+a simulated Office.js host. It cannot send mail. CI and the release workflow
+run it against the build they would publish.
+
+Run `bun run check:publish` to also test the built pages, validate the development
+manifest and check the current public host. See the
+[Outlook verification checklist](docs/outlook-verification.md) for the separate
+mailbox tests and the limits of each check.
 
 ```sh
 bun run typecheck      # tsc on src and on the build config
 bun run lint           # oxlint
 bun run format         # oxfmt --write
 bun run test           # vitest, run once
-bun run test:coverage  # vitest with coverage on the pure layers
+bun run test:coverage  # vitest with coverage including Office adapters
 bun run build          # tsc --noEmit then vite build
 bun run validate       # office-addin-manifest validate
 ```
@@ -272,6 +308,10 @@ per user, marked below. The main options:
   send-time confirmation (also editable in the Settings pane).
 - `requireAttachmentConfirmation`: include attachments in the
   send-time confirmation (also editable in the Settings pane).
+- `requireSubjectConfirmation`: always require a subject check (off by
+  default, editable in Settings).
+- `customChecks`: additional required reminders in display order (empty
+  by default, editable in Settings).
 - `requireBodyConfirmation`: include the body preview in the
   send-time confirmation (also editable in the Settings pane).
 - `allowSendAnyway`: offer Outlook's **Send Anyway** on a blocked send
@@ -284,19 +324,36 @@ per user, marked below. The main options:
   unknown.
 - `dialog`: dialog width and height as a percent of the screen.
 
-## Add a language
+## Display languages
 
-The messages are type-safe. To add a language:
+The review pane, Smart Alerts, settings and first-run guide follow the
+Outlook display language. The emulator starts in the browser language and
+lets you switch languages without changing your sample message.
 
-1. Copy `src/i18n/locales/en.ts` to a new file, for example
-   `de.ts`, and translate every value.
-2. Add one line to `src/i18n/catalog.ts`: import it and add it to
-   the `locales` object.
+English, Japanese, Simplified Chinese, Traditional Chinese, Korean, German,
+French, Spanish and Brazilian Portuguese are available. An explicit Chinese
+script takes priority over the region. Without a script, Taiwan, Hong Kong
+and Macao use Traditional Chinese. Other Chinese locales use Simplified
+Chinese. Portuguese uses the Brazilian translation. Unknown languages use
+`fallbackLocale`, which defaults to English. Custom checklist text stays
+exactly as the user wrote it.
 
-The compiler will tell you if you miss a key. A test in
-`test/i18n.test.ts` also checks that every locale has the same set
-of keys. Nothing else needs to change. The locale tag type updates
-itself from the keys of `locales`.
+The missing-attachment warning checks phrases across the supported languages.
+For replies, if Outlook returns a separate current reply via
+[`BodyMode.HostConfig`](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/insert-data-in-the-body),
+mentions in quoted mail alone do not trigger this warning. If the reply
+cannot be separated reliably, the full text is checked. The send-time
+comparison always includes the full conversation.
+
+### Add a language
+
+1. Translate a copy of `src/i18n/locales/en.ts` and register it in
+   `src/i18n/catalog.ts`. Add regional matching if needed.
+2. Add emulator labels in `src/emulator/messages.ts` and localized command
+   labels, tooltips and descriptions in `manifest.xml`.
+3. Review the attachment phrases in `src/config/defaults.ts`. Extend
+   `test/i18n.test.ts` and `test/browser/locales.test.mjs`, then run
+   `bun run check:publish`.
 
 ## SendMode
 
@@ -362,8 +419,14 @@ Be honest about what this is and is not.
   Alerts dialog instead of the browser preview dialog.
 - **The send delay runs in the review pane.** Outlook's Smart Alerts
   handler must stay short-running, so the task pane owns the countdown
-  and then calls Outlook's compose send API. Closing or refreshing the
-  pane cancels that pending send.
+  and then calls Outlook's compose send API. Closing the pane interrupts
+  sending. Reopening the unchanged draft before the deadline resumes the
+  countdown. After the deadline you must select Send again. Cancel clears
+  the checks. Back to draft keeps them.
+- **Changes during review.** The pane rereads the draft and delivery time
+  before submitting. A changed draft needs a fresh review. If Outlook
+  cannot read a field, the add-in stops. If the send result is unknown,
+  check Sent Items and the Outbox before retrying.
 - **Scheduled send / Send later is intentionally bypassed.** Mail
   Lookout checks `delayDeliveryTime` at send time. If a future delivery
   time is set, the add-in allows the event immediately and doesn't open

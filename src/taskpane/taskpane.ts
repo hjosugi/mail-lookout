@@ -16,10 +16,13 @@
 
 import "../dialog/dialog.css"
 
+import { defaultConfig } from "../config/defaults"
 import { loadConfig } from "../office/userSettings"
-import { buildReviewModel, canSend, initialReviewState } from "../domain/review"
+import { hasScheduledDelivery } from "../office/scheduledDelivery"
+import { buildReviewModel, canSend, initialReviewState, withIndex } from "../domain/review"
 import type { ReviewModel, ReviewState } from "../domain/review"
 import { getMessages, resolveLocale } from "../i18n/catalog"
+import { formatRemaining } from "../i18n/duration"
 import type { LocaleTag } from "../i18n/catalog"
 import { renderDialog } from "../dialog/render"
 import type { DialogCallbacks, DialogHandle } from "../dialog/render"
@@ -32,7 +35,11 @@ import {
   loadProgress,
   saveProgress,
 } from "../office/reviewProgress"
-import { rememberConfirmation, snapshotFingerprint } from "../office/smartAlert"
+import {
+  consumeConfirmation,
+  rememberConfirmation,
+  snapshotFingerprint,
+} from "../office/smartAlert"
 import { completeFirstRun, isFirstRunComplete } from "../office/firstRun"
 import { buildFirstRunView } from "./firstRunView"
 
@@ -73,24 +80,6 @@ function buildMini(statusText: string, actions: readonly MiniAction[], note?: st
   return wrap
 }
 
-/** Format a remaining duration as "M:SS" once past a minute, else "Ns". */
-function formatRemaining(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return minutes > 0 ? `${minutes}:${String(seconds).padStart(2, "0")}` : `${seconds}s`
-}
-
-/** Add or remove an index from a confirmation set, returning a new set. */
-function withIndex(set: ReadonlySet<number>, index: number, present: boolean): Set<number> {
-  const next = new Set(set)
-  if (present) {
-    next.add(index)
-  } else {
-    next.delete(index)
-  }
-  return next
-}
-
 function showError(locale: LocaleTag, root: HTMLElement): void {
   const messages = getMessages(locale)
   root.classList.remove("loading")
@@ -115,7 +104,7 @@ function start(
   const restored = loadProgress(model, fingerprint)
   let state: ReviewState = restored?.state ?? initialReviewState(model)
   let deadline: number | null = restored?.deadline ?? null
-  let delaySeconds = model.sendDelaySeconds
+  let delaySeconds = restored?.delaySeconds ?? model.sendDelaySeconds
   let timer: number | null = null
   let handle: DialogHandle | null = null
 
@@ -127,7 +116,7 @@ function start(
   }
 
   const persist = (): void => {
-    saveProgress(fingerprint, { state, deadline }, display)
+    saveProgress(fingerprint, { state, deadline, delaySeconds }, display)
   }
 
   const remaining = (): number =>
@@ -164,51 +153,125 @@ function start(
       const meta = document.createElement("span")
       meta.className = "so-waiting-meta"
       const secs = Math.max(0, Math.ceil((item.deadline - Date.now()) / 1000))
-      meta.textContent = `${messages.waiting.recipients(item.recipientCount)} · ${messages.waiting.remaining(formatRemaining(secs))}`
+      meta.textContent = `${messages.waiting.recipients(item.recipientCount)} · ${messages.waiting.remaining(formatRemaining(secs, locale))}`
       row.append(name, meta)
       list.append(row)
     }
     banner.replaceChildren(heading, list)
   }
 
-  // Confirm and send. Everything that mutates state runs before sendAsync:
-  // it re-fires OnMessageSend, which sees the recorded confirmation, and
-  // code after sendAsync is not guaranteed to run.
-  const confirmAndSend = (): void => {
+  const sendFailed = (): void => {
+    // A rejected send may never re-fire OnMessageSend. Revoke its unused
+    // approval before allowing a retry, keeping only the user's ticks.
+    consumeConfirmation(fingerprint)
+    persist()
+    view.replaceChildren(
+      buildMini(baseMessages.taskPane.sendFailed, [
+        {
+          label: messages.waiting.retry,
+          kind: "primary",
+          onClick: () => startCountdown(delaySeconds),
+        },
+        { label: messages.dialog.backToEdit, kind: "secondary", onClick: backToReview },
+      ]),
+    )
+  }
+
+  const requireFreshReview = (reason: string): void => {
+    view.replaceChildren(
+      buildMini(reason, [
+        {
+          label: messages.smartAlert.openReview,
+          kind: "primary",
+          onClick: () => window.location.reload(),
+        },
+      ]),
+    )
+  }
+
+  // Re-read just before calling sendAsync. Edits during review or during a
+  // countdown must never cause a different message to be submitted.
+  const confirmAndSend = async (): Promise<void> => {
     stopTimer()
     bannerWaiting = false
+    refreshBanner()
+    const expectedDeadline = deadline
     deadline = null
-    rememberConfirmation(fingerprint)
-    clearProgress(fingerprint)
     view.replaceChildren(buildMini(baseMessages.taskPane.sending, []))
-    const item = Office.context.mailbox.item as Office.MessageCompose
-    item.sendAsync({}, result => {
-      if (result.status === Office.AsyncResultStatus.Failed) {
-        // The send was blocked or failed. The confirmed checks are still
-        // valid, so re-persist them — clearProgress wiped the slot above —
-        // and offer a way forward instead of stranding the user on a
-        // dead-end message with the whole checklist to redo.
-        persist()
-        view.replaceChildren(
-          buildMini(baseMessages.taskPane.sendFailed, [
-            {
-              label: messages.waiting.retry,
-              kind: "primary",
-              onClick: () => startCountdown(delaySeconds),
-            },
-            { label: messages.dialog.backToEdit, kind: "secondary", onClick: backToReview },
-          ]),
-        )
+    let pending: number | undefined
+    try {
+      const item = Office.context.mailbox.item as Office.MessageCompose
+      const [snapshot, scheduled] = await Promise.all([
+        collectSnapshot(item),
+        hasScheduledDelivery(item),
+      ])
+      if (scheduled) {
+        clearProgress(fingerprint)
+        view.replaceChildren(buildMini(messages.taskPane.scheduled, []))
+        return
       }
-    })
+      const current = buildReviewModel(snapshot, loadConfig())
+      if (snapshotFingerprint(snapshot, current) !== fingerprint || !canSend(current, state)) {
+        clearProgress(fingerprint)
+        requireFreshReview(messages.taskPane.changed)
+        return
+      }
+      // Another pane may have cancelled or already submitted this countdown.
+      if (
+        expectedDeadline !== null &&
+        !listWaiting().some(
+          entry => entry.fingerprint === fingerprint && entry.deadline === expectedDeadline,
+        )
+      ) {
+        requireFreshReview(messages.cancel.notSent)
+        return
+      }
+      // Outlook may tear down the pane immediately after sendAsync.
+      if (!rememberConfirmation(fingerprint)) {
+        sendFailed()
+        return
+      }
+      clearProgress(fingerprint)
+      // A missing callback is an unknown outcome. Don't invite a duplicate
+      // send. The pane may already have closed by the time Outlook accepts it.
+      pending = window.setTimeout(() => {
+        pending = undefined
+        consumeConfirmation(fingerprint)
+        view.replaceChildren(buildMini(messages.taskPane.unconfirmed, []))
+      }, 15_000)
+      item.sendAsync({}, result => {
+        if (pending === undefined) {
+          return
+        }
+        window.clearTimeout(pending)
+        pending = undefined
+        if (result.status !== Office.AsyncResultStatus.Succeeded) {
+          sendFailed()
+        }
+      })
+    } catch {
+      // This includes API permission failures and synchronous send errors.
+      window.clearTimeout(pending)
+      pending = undefined
+      sendFailed()
+    }
   }
 
   const showHolding = (): void => {
+    const text = `${messages.taskPane.holding} ${formatRemaining(remaining(), locale)}`
+    // Keep the same Cancel button under the pointer and keyboard focus.
+    if (bannerWaiting) {
+      const status = view.querySelector(".so-taskpane-status")
+      if (status) {
+        status.textContent = text
+        return
+      }
+    }
     bannerWaiting = true
     refreshBanner()
     view.replaceChildren(
       buildMini(
-        `${messages.taskPane.holding} ${formatRemaining(remaining())}`,
+        text,
         [
           { label: messages.dialog.cancelSend, kind: "danger", onClick: cancelAll },
           { label: messages.dialog.backToEdit, kind: "secondary", onClick: backToReview },
@@ -240,7 +303,7 @@ function start(
       return
     }
     if (remaining() <= 0) {
-      confirmAndSend()
+      void confirmAndSend()
     } else {
       showHolding()
     }
@@ -256,7 +319,7 @@ function start(
 
   function startCountdown(seconds: number): void {
     if (seconds <= 0) {
-      confirmAndSend()
+      void confirmAndSend()
       return
     }
     const waiting = listWaiting()
@@ -317,8 +380,17 @@ function start(
         persist()
         handle?.setSendEnabled(canSend(model, state))
       },
+      onCustomToggle(index, checked) {
+        state = {
+          ...state,
+          confirmedCustomChecks: withIndex(state.confirmedCustomChecks, index, checked),
+        }
+        persist()
+        handle?.setSendEnabled(canSend(model, state))
+      },
       onDelayChange(seconds) {
         delaySeconds = seconds
+        persist()
       },
       onSend() {
         startCountdown(delaySeconds)
@@ -326,7 +398,7 @@ function start(
       onCancelSend: cancelAll,
       onBack: cancelAll,
     }
-    handle = renderDialog(model, messages, callbacks, {
+    handle = renderDialog({ ...model, sendDelaySeconds: delaySeconds }, messages, callbacks, {
       ...taskPaneRenderOptions,
       initialState: state,
     })
@@ -360,9 +432,10 @@ function start(
 }
 
 void Office.onReady(() => {
-  const config = loadConfig()
-  const locale = resolveLocale(Office.context.displayLanguage, config.fallbackLocale)
+  const locale = resolveLocale(Office.context.displayLanguage, defaultConfig.fallbackLocale)
+  document.documentElement.lang = locale
   const messages = getMessages(locale)
+  document.title = `Mail Lookout — ${messages.taskPane.title}`
   const root = document.getElementById("root")
   if (!root) {
     return
@@ -374,7 +447,8 @@ void Office.onReady(() => {
     try {
       const item = Office.context.mailbox.item as Office.MessageCompose
       const snapshot = await collectSnapshot(item)
-      start(buildReviewModel(snapshot, config), snapshotFingerprint(snapshot), locale, root)
+      const model = buildReviewModel(snapshot, loadConfig())
+      start(model, snapshotFingerprint(snapshot, model), locale, root)
     } catch (error) {
       console.error("mail-lookout: failed to open review task pane", error)
       showError(locale, root)

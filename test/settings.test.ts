@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest"
 
 import { defaultConfig } from "@/config/defaults"
-import { applySettings, normalizeSettings } from "@/config/settings"
+import { applySettings, normalizeSettings, settingsFromConfig } from "@/config/settings"
+import {
+  MAX_CUSTOM_CHECK_LENGTH,
+  MAX_CUSTOM_CHECKS,
+  parseCustomChecks,
+} from "@/config/customChecks"
 
 describe("applySettings", () => {
   it("returns the defaults when there are no overrides", () => {
@@ -35,28 +40,51 @@ describe("applySettings", () => {
   })
 })
 
-/** The boolean settings at their shipped values, for tests about the rest. */
-const booleanDefaults = {
-  requireRecipientConfirmation: defaultConfig.requireRecipientConfirmation,
-  requireAttachmentConfirmation: defaultConfig.requireAttachmentConfirmation,
-  requireBodyConfirmation: defaultConfig.requireBodyConfirmation,
-  allowSendAnyway: defaultConfig.allowSendAnyway,
-}
+const defaults = settingsFromConfig(defaultConfig)
+
+describe("custom checks", () => {
+  it("preserves order and punctuation, skipping blank lines and duplicate text", () => {
+    expect(
+      parseCustomChecks("  Delivery date  \r\n数量、価格\r\n \nDelivery date\nRef, PO; #"),
+    ).toEqual(["Delivery date", "数量、価格", "Ref, PO; #"])
+    expect(parseCustomChecks(" \n ")).toEqual([])
+  })
+
+  it("rejects overlong lists and labels without truncating them", () => {
+    const long = "あ".repeat(MAX_CUSTOM_CHECK_LENGTH)
+    const lines = Array.from({ length: MAX_CUSTOM_CHECKS }, (_, index) => String(index))
+    expect(parseCustomChecks(lines.join("\n"))).toEqual(lines)
+    expect(parseCustomChecks([...lines, "extra"].join("\n"))).toBeNull()
+    expect(parseCustomChecks(long)).toEqual([long])
+    expect(parseCustomChecks(long + "x")).toBeNull()
+    expect(() => normalizeSettings({ ...defaults, customChecks: [long + "x"] })).toThrow()
+  })
+
+  it("handles pre-upgrade settings and malformed entries without losing other options", () => {
+    expect(defaults.customChecks).toEqual([])
+    expect(defaults.requireSubjectConfirmation).toBe(false)
+    for (const value of [undefined, 123, "Price", [" "], ["a\nb"], [7]]) {
+      const config = applySettings({ customChecks: value, requireSubjectConfirmation: true })
+      expect(config.customChecks).toEqual([])
+      expect(config.requireSubjectConfirmation).toBe(true)
+    }
+  })
+})
 
 describe("normalizeSettings", () => {
   it("trims, lowercases, de-dupes, and floors the delay", () => {
     expect(
       normalizeSettings({
+        ...defaults,
         internalDomains: [" X.com", "x.com"],
         sendDelaySeconds: 90.7,
-        ...booleanDefaults,
       }),
-    ).toEqual({ internalDomains: ["x.com"], sendDelaySeconds: 90, ...booleanDefaults })
+    ).toEqual({ ...defaults, internalDomains: ["x.com"], sendDelaySeconds: 90 })
   })
 
   it("throws when there are no internal domains", () => {
     expect(() =>
-      normalizeSettings({ internalDomains: [], sendDelaySeconds: 60, ...booleanDefaults }),
+      normalizeSettings({ ...defaults, internalDomains: [], sendDelaySeconds: 60 }),
     ).toThrow()
   })
 
@@ -66,9 +94,13 @@ describe("normalizeSettings", () => {
       sendDelaySeconds: 0,
       requireRecipientConfirmation: false,
       requireAttachmentConfirmation: false,
+      requireSubjectConfirmation: true,
       requireBodyConfirmation: false,
+      customChecks: [" Verify quantity ", "Verify quantity"],
       allowSendAnyway: true,
     })
+    expect(settings.requireSubjectConfirmation).toBe(true)
+    expect(settings.customChecks).toEqual(["Verify quantity"])
     expect(settings.requireRecipientConfirmation).toBe(false)
     expect(settings.requireAttachmentConfirmation).toBe(false)
     expect(settings.requireBodyConfirmation).toBe(false)
@@ -104,4 +136,13 @@ describe("the boolean settings", () => {
   it("ships with send-anyway off", () => {
     expect(defaultConfig.allowSendAnyway).toBe(false)
   })
+})
+
+it("ignores unsafe delays without losing the user's mandatory checks", () => {
+  const settings = applySettings({
+    sendDelaySeconds: Number.MAX_VALUE,
+    customChecks: ["Check price"],
+  })
+  expect(settings.sendDelaySeconds).toBe(defaultConfig.sendDelaySeconds)
+  expect(settings.customChecks).toEqual(["Check price"])
 })

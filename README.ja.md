@@ -45,17 +45,38 @@ Mail LookoutはMicrosoft Marketplaceで一般公開されています。
 - **添付の付け忘れ。** 本文が添付に言及している（「添付」「see
   attached」など）のにファイルが添付されていないとき警告します。
 
-**設定**タスクペインから、社内ドメインとデフォルトの待ち時間を
-ユーザーごとに変更できます。これらはOutlookのローミング設定に
-ユーザー単位で保存され、端末をまたいで引き継がれます。それ以外の
-挙動と、出荷時の既定値は1つの設定ファイル
-[`src/config/defaults.ts`](./src/config/defaults.ts)にあります。
+### 送信前のチェック項目を設定する
+
+メールの作成中に **Mail Lookout → Settings（設定）** を開きます。
+**件名を毎回確認する** をオンにすると、入力済みの件名も確認が必須になります。
+オフのときも、件名が空欄なら確認が必要です。
+
+**独自のチェック項目** に、確認したい内容を1行に1項目ずつ入力します。
+たとえば、発注メールには次のような項目を使えます。
+
+```text
+納品日を確認した
+数量を確認した
+単価を確認した
+注文番号を照合した
+```
+
+**保存** を押します。変更や削除は該当する行を編集して保存します。
+最大20行、1項目120文字までです。空行は無視し、同じ文言は1つにまとめます。
+
+標準の確認項目をすべてオフにしても、社内・社外どちらの宛先でも、
+独自の項目をすべてチェックするまで確認ペインの送信ボタンは有効になりません。
+日付や金額の正誤、添付文書の内容は利用者自身が確認します。
+
+これらの設定は、社内ドメインや送信待ち時間とともに Outlook のメールボックスに
+保存されます。設定を変更したら確認ペインを開き直してください。
+必須の項目が変わると、同じ下書きでもチェックをやり直します。
 
 ## 動作要件
 
 - 新しいOutlook（Windows）またはOutlook on the web。
 - Mailbox requirement set 1.15以降。
-- 開発にはBun 1.3以降。
+- 開発には [`.bun-version`](./.bun-version) に指定された Bun を使用。
 
 このアドインはOutlookモバイルでは動きません。クラシックOutlookについては「制限事項」を参照してください。
 
@@ -108,7 +129,7 @@ bun run dev:outlook
 サイドロード後、新規メールを開き、宛先を入れて送信を押します。
 Outlook標準のSmart Alertsダイアログが表示されます。「確認画面を開く」を
 押してtask paneを開き、必要な項目を確認してから
-「確認して送信する」を押します。
+確認ペインで「送信する」を押します。カウントダウンが終わるまでペインを開いたままにします。
 
 ### Outlookなしのローカルemulator
 
@@ -123,7 +144,9 @@ bun run dev:emulator
 Viteが表示するURLの`/emulator.html`を開きます。3000番ポートが使われている場合、
 `https://localhost:3001/emulator.html` のように次の空きポートを使います。
 このemulatorはOutlookのAPIや Office.jsを使わず、実際のドメインロジックとダイアログrendererを
-そのまま使います。下書き欄やシナリオを変更し、「Review send」を押すと確認ダイアログを再生成できます。
+そのまま使います。「件名を毎回確認する」と「独自のチェック項目」を設定し、
+「送信前の確認」を押すと、確認画面が開きます。エミュレーターでは見本の
+`example.com` も社内ドメインとして扱います。実際にメールは送信されません。
 
 Outlookにサイドロードして試す場合は`bun run dev:outlook`を使います。
 `manifest.xml`は`https://localhost:3000`固定なので、このscriptは
@@ -135,16 +158,24 @@ Outlookにサイドロードして試す場合は`bun run dev:outlook`を使い�
 bun run check
 ```
 
-これは順に、lint（oxlint）とフォーマットチェック（oxfmt）・両tsconfigの型チェック・
-カバレッジ付きテスト・本番ビルド・マニフェスト検証を実行します。
-各ステップが通る必要があります。個別のステップ:
+lint、書式、両 tsconfig の型チェック、カバレッジ付きテスト、本番ビルドを実行します。
+カバレッジの対象は送信判定、設定、翻訳と Office 連携部分です。
+
+ビルド後に Node.js と Chrome、Chromium、Brave のいずれかを用意して、
+`bun run test:browser` を実行します。ブラウザーが PATH にない場合は
+`MAIL_LOOKOUT_BROWSER` に実行ファイルのパスを指定します。
+ビルド済みの画面を使い、外部通信を遮断して Office.js の応答を模擬します。
+実際のメールは送信しません。CI とリリース時にもビルド後に実行します。
+
+`bun run check:publish` は上記に加えて開発用マニフェストと公開中の配信先も確認します。
+実際のメールボックスで確認する手順は [Outlook 検証表](docs/outlook-verification.md) にまとめています。
 
 ```sh
 bun run typecheck      # srcとbuild設定へのtsc
 bun run lint           # oxlint
 bun run format         # oxfmt --write
 bun run test           # vitestを1回実行
-bun run test:coverage  # 純粋層へのカバレッジ付きvitest
+bun run test:coverage  # Office 連携部分を含むカバレッジ付き vitest
 bun run build          # tsc --noEmitのあとvite build
 bun run validate       # office-addin-manifest validate
 ```
@@ -249,6 +280,10 @@ OutlookのリボンでMail Lookoutの**Settings**を開き、
   （設定ペインでも変更可）。
 - `requireAttachmentConfirmation`: 送信時の確認に添付ファイルを含める
   （設定ペインでも変更可）。
+- `requireSubjectConfirmation`: 入力済みの件名も確認を必須にする
+  （既定はオフ、設定ペインで変更可）。
+- `customChecks`: 追加で確認する項目を表示順に指定する
+  （既定は空、設定ペインで変更可）。
 - `requireBodyConfirmation`: 送信時の確認に本文プレビューを含める
   （設定ペインでも変更可）。
 - `allowSendAnyway`: 中止された送信にOutlookの**とにかく送信**を出す
@@ -260,19 +295,31 @@ OutlookのリボンでMail Lookoutの**Settings**を開き、
 - `fallbackLocale`: ホストの言語が不明なときに使う言語。
 - `dialog`: ダイアログの幅と高さ（画面に対する割合）。
 
-## 言語を追加する
+## 表示言語
 
-メッセージは型安全です。言語を追加するには:
+確認画面、Smart Alerts、設定、初回案内は Outlook の表示言語に合わせて切り替わります。
+エミュレーターではブラウザーの言語が初期値です。入力内容を維持したまま言語を変更できます。
 
-1. `src/i18n/locales/en.ts`を新しいファイル（例`de.ts`）に
-   コピーし、すべての値を翻訳する。
-2. `src/i18n/catalog.ts`に1行追加する。importして`locales`
-   オブジェクトに加えるだけ。
+日本語、英語、中国語（簡体字・繁体字）、韓国語、ドイツ語、フランス語、
+スペイン語、ポルトガル語（ブラジル）に対応しています。中国語は文字体系の指定を優先し、
+指定がなければ台湾・香港・マカオで繁体字、それ以外で簡体字を使用します。
+ポルトガル語はブラジル向けの訳を使用します。未対応の言語では
+`fallbackLocale`（既定は英語）を使います。ユーザーが入力した独自の確認項目は翻訳しません。
 
-キーが足りなければコンパイラが教えてくれます。`test/i18n.test.ts`
-のテストも、すべてのロケールが同じキー集合を持つことを確認します。
-それ以外に変更は不要です。ロケールタグの型は`locales`のキーから
-自動で更新されます。
+添付忘れの判定では、表示言語に関係なく各言語の添付を示す語句を調べます。
+返信時は Outlook の [`BodyMode.HostConfig`](https://learn.microsoft.com/en-us/office/dev/add-ins/outlook/insert-data-in-the-body)
+で今回の返信部分を切り出せる場合に限り、引用元だけにある語句を除外します。
+切り出せない場合は全文で判定します。送信直前の変更確認には常に引用元を含む全文を使います。
+
+### 言語を追加する
+
+1. `src/i18n/locales/en.ts` を複製して翻訳し、`src/i18n/catalog.ts` に登録します。
+   必要に応じて地域ごとの選択条件も追加します。
+2. `src/emulator/messages.ts` にエミュレーターの文言を追加し、
+   `manifest.xml` にリボンのラベル、ツールヒント、説明の訳を追加します。
+3. `src/config/defaults.ts` の添付関連語句を確認し、
+   `test/i18n.test.ts` と `test/browser/locales.test.mjs` にテストを追加して
+   `bun run check:publish` を実行します。
 
 ## SendMode
 
@@ -340,7 +387,12 @@ opt-outとするしかありません。逆（`PromptUser`を出荷して設定�
   使います。
 - **送信ディレイは確認ペイン内で動く。** OutlookのSmart Alerts送信ハンドラは短時間で終わる必要があるため、確認ペインが
   カウントダウンを持ち、その後Outlookのcompose送信APIを呼びます。
-  ペインを閉じたり更新したりすると、待機中の送信はキャンセルされます。
+  閉じると送信を中断します。同じ下書きを待機時間内に開き直すと再開し、
+  期限後はもう一度「送信する」を押す必要があります。「キャンセル」で
+  チェックを消去し、「編集に戻る」では保持します。
+- **確認中の変更。** 送信直前に下書きと予約時刻を再取得します。
+  内容が変わっていれば再確認を求め、読み取れない項目があれば送信を止めます。
+  送信結果が不明な場合は、再送前に送信済みアイテムと送信トレイを確認してください。
 - **スケジュール送信/Send laterは意図的に対象外。** Mail Lookoutは
   送信時に`delayDeliveryTime`を確認します。未来の配信時刻が設定されて
   いる場合、アドインはすぐにイベントを許可し、確認ペインを開きません。

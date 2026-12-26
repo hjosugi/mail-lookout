@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { formatRemaining } from "@/i18n/duration"
+import { buildSmartAlertMessage } from "@/office/smartAlert"
 import { getMessages, isLocaleTag, locales, resolveLocale, supportedLocales } from "@/i18n/catalog"
 
 /**
@@ -28,7 +30,7 @@ describe("isLocaleTag", () => {
   })
 
   it("is false for an unknown tag", () => {
-    expect(isLocaleTag("de")).toBe(false)
+    expect(isLocaleTag("xx")).toBe(false)
     expect(isLocaleTag("")).toBe(false)
   })
 })
@@ -48,7 +50,32 @@ describe("resolveLocale", () => {
   })
 
   it("uses the fallback for an unknown language", () => {
-    expect(resolveLocale("fr-FR", "en")).toBe("en")
+    expect(resolveLocale("xx-XX", "en")).toBe("en")
+    expect(resolveLocale("not a locale", "ja")).toBe("ja")
+  })
+
+  it.each([
+    ["zh", "zh-Hans"],
+    ["zh-CN", "zh-Hans"],
+    ["zh-SG", "zh-Hans"],
+    ["zh_TW", "zh-Hant"],
+    ["zh-HK", "zh-Hant"],
+    ["zh-MO", "zh-Hant"],
+    ["zh-Hant-CN", "zh-Hant"],
+    ["ZH-hans-TW", "zh-Hans"],
+    ["es-MX", "es"],
+    ["de-AT", "de"],
+    ["fr-CA", "fr"],
+    ["ko-KR", "ko"],
+    ["pt-BR", "pt-BR"],
+    ["pt", "pt-BR"],
+    ["pt-PT", "pt-BR"],
+  ])("maps %s to %s", (host, expected) => {
+    expect(resolveLocale(host, "en")).toBe(expected)
+  })
+
+  it("resolves every registered language to itself", () => {
+    for (const tag of supportedLocales) expect(resolveLocale(tag, "en")).toBe(tag)
   })
 
   it("uses the fallback when the language is undefined", () => {
@@ -96,10 +123,36 @@ describe("locale completeness", () => {
 
       expect(messages.dialog.sendingInSeconds(7)).toContain("7")
 
+      expect(messages.waiting.remaining("1:05")).toContain("1:05")
+      expect(messages.waiting.capReached(10)).toContain("10")
+      const limit = messages.settings.customChecksLimit(17, 83)
+      expect(limit).toContain("17")
+      expect(limit).toContain("83")
       for (const count of [1, 3]) {
+        expect(messages.waiting.recipients(count)).toContain(String(count))
         const external = messages.warnings.externalRecipients(count)
         expect(external).toContain(String(count))
       }
     }
+  })
+})
+
+describe("Outlook display constraints", () => {
+  it.each(supportedLocales)("keeps %s alerts readable and within Office limits", tag => {
+    const m = getMessages(tag)
+    for (const waiting of [false, true]) {
+      const label = waiting ? m.smartAlert.showWaiting : m.smartAlert.openReview
+      expect(label.length).toBeLessThanOrEqual(20)
+      expect(m.smartAlert.action(label, waiting)).toContain(label)
+      for (const markdown of [true, false]) {
+        const text = buildSmartAlertMessage(m, markdown, waiting)
+        expect(text.length).toBeLessThanOrEqual(500)
+        expect(text).toContain(label)
+      }
+    }
+    expect(m.cancel.returnLabel.length).toBeLessThanOrEqual(20)
+    expect(formatRemaining(65, tag)).toBe("1:05")
+    expect(formatRemaining(6, tag)).toContain("6")
+    expect(formatRemaining(0, tag)).toContain("0")
   })
 })

@@ -12,7 +12,7 @@
  * --strictPort because the manifest points at localhost:3000.
  *
  * Test: Vitest runs in a node environment over test/. Coverage is
- * measured on the pure layers, where the logic lives.
+ * measured on the pure layers and the Office adapters.
  */
 
 import { fileURLToPath } from "node:url"
@@ -35,9 +35,7 @@ async function httpsOptions(): Promise<ServerOptions["https"]> {
   }
 }
 
-const https = await httpsOptions()
-
-export default defineConfig({
+const project = defineConfig({
   root: rootDir,
   resolve: {
     // "@/..." resolves to src, matching the tsconfig paths alias.
@@ -71,19 +69,31 @@ export default defineConfig({
   server: {
     port: 3000,
     strictPort: false,
-    https,
   },
   preview: {
     port: 3000,
     strictPort: false,
-    https,
   },
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],
     coverage: {
       provider: "v8",
-      include: ["src/domain/**", "src/i18n/**", "src/config/**"],
+      thresholds: { lines: 95, statements: 95, branches: 90, functions: 95 },
+      include: ["src/domain/**", "src/i18n/**", "src/config/**", "src/office/**"],
     },
   },
+})
+
+export default defineConfig(async ({ command, mode }) => {
+  // getHttpsServerOptions can install a CA. Builds and tests need no server.
+  if (command !== "serve" || mode === "test" || process.env.VITEST) {
+    return project
+  }
+  const https = await httpsOptions()
+  return {
+    ...project,
+    server: { ...project.server, https },
+    preview: { ...project.preview, https },
+  }
 })

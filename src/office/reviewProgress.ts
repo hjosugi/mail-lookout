@@ -15,10 +15,12 @@
  * which drives the status banner and the send-wait cap.
  *
  * The countdown is stored as a wall-clock deadline, so time keeps running
- * while the pane is closed: reopening after it passed is already done.
+ * while the pane is closed. An expired countdown cannot start a new send.
  */
 
-import { initialReviewState } from "../domain/review"
+import { browserStorage, type StorageLike } from "./browserStorage"
+export type { StorageLike } from "./browserStorage"
+import { canSend, initialReviewState } from "../domain/review"
 import type { ReviewModel, ReviewState } from "../domain/review"
 
 const PROGRESS_STORAGE_KEY = "mail-lookout:pending-reviews"
@@ -38,6 +40,7 @@ const SEND_GRACE_MS = 5000
 
 interface ReviewProgress {
   readonly state: ReviewState
+  readonly delaySeconds?: number
   /** Epoch ms when the post-confirm countdown ends, or null if it has not started. */
   readonly deadline: number | null
 }
@@ -57,21 +60,17 @@ interface WaitingReview {
   readonly deadline: number
 }
 
-export interface StorageLike {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
-  removeItem(key: string): void
-}
-
 interface StoredEntry {
   readonly fingerprint: string
   readonly subject: string
   readonly recipientCount: number
   readonly recipients: number[]
   readonly attachments: number[]
+  readonly customChecks: number[]
   readonly subjectConfirmed: boolean
   readonly bodyConfirmed: boolean
   readonly deadline: number | null
+  readonly delaySeconds?: number
   readonly updatedAt: number
 }
 
@@ -128,11 +127,21 @@ function asEntry(key: string, value: unknown, now: number): StoredEntry | null {
   if (entry.fingerprint !== key) {
     return null
   }
-  const updatedAt = typeof entry.updatedAt === "number" ? entry.updatedAt : 0
-  if (now - updatedAt > ENTRY_TTL_MS) {
+  const updatedAt = entry.updatedAt
+  if (
+    typeof updatedAt !== "number" ||
+    !Number.isSafeInteger(updatedAt) ||
+    updatedAt > now + 1000 ||
+    now - updatedAt > ENTRY_TTL_MS
+  ) {
     return null
   }
+  const delaySeconds = entry.delaySeconds
   return {
+    delaySeconds:
+      typeof delaySeconds === "number" && Number.isSafeInteger(delaySeconds) && delaySeconds >= 0
+        ? delaySeconds
+        : undefined,
     fingerprint: key,
     subject: typeof entry.subject === "string" ? entry.subject : "",
     recipientCount:
@@ -141,9 +150,16 @@ function asEntry(key: string, value: unknown, now: number): StoredEntry | null {
         : 0,
     recipients: asIndices(entry.recipients),
     attachments: asIndices(entry.attachments),
+    customChecks: asIndices(entry.customChecks),
     subjectConfirmed: entry.subjectConfirmed === true,
     bodyConfirmed: entry.bodyConfirmed === true,
-    deadline: typeof entry.deadline === "number" ? entry.deadline : null,
+    deadline:
+      typeof entry.deadline === "number" &&
+      Number.isSafeInteger(entry.deadline) &&
+      entry.deadline > updatedAt &&
+      entry.deadline - updatedAt <= ENTRY_TTL_MS
+        ? entry.deadline
+        : null,
     updatedAt,
   }
 }
@@ -152,7 +168,7 @@ export function saveProgress(
   fingerprint: string,
   progress: ReviewProgress,
   display: WaitingDisplay,
-  storage: StorageLike = window.localStorage,
+  storage: StorageLike = browserStorage,
   now = Date.now(),
 ): void {
   const registry = readRegistry(storage, now)
@@ -169,9 +185,11 @@ export function saveProgress(
     recipientCount: display.recipientCount,
     recipients: [...progress.state.confirmedRecipients],
     attachments: [...progress.state.confirmedAttachments],
+    customChecks: [...progress.state.confirmedCustomChecks],
     subjectConfirmed: progress.state.subjectConfirmed,
     bodyConfirmed: progress.state.bodyConfirmed,
     deadline: progress.deadline,
+    delaySeconds: progress.delaySeconds,
     updatedAt: now,
   }
   writeRegistry(storage, registry)
@@ -187,7 +205,7 @@ export function saveProgress(
 export function loadProgress(
   model: ReviewModel,
   fingerprint: string,
-  storage: StorageLike = window.localStorage,
+  storage: StorageLike = browserStorage,
   now = Date.now(),
 ): ReviewProgress | null {
   const entry = readRegistry(storage, now)[fingerprint]
@@ -195,20 +213,21 @@ export function loadProgress(
     return null
   }
   const base = initialReviewState(model)
-  return {
-    state: {
-      confirmedRecipients: new Set(entry.recipients),
-      confirmedAttachments: new Set(entry.attachments),
-      subjectConfirmed: entry.subjectConfirmed || base.subjectConfirmed,
-      bodyConfirmed: entry.bodyConfirmed || base.bodyConfirmed,
-    },
-    deadline: entry.deadline,
+  const state: ReviewState = {
+    confirmedRecipients: new Set(entry.recipients),
+    confirmedAttachments: new Set(entry.attachments),
+    confirmedCustomChecks: new Set(entry.customChecks),
+    subjectConfirmed: entry.subjectConfirmed || base.subjectConfirmed,
+    bodyConfirmed: entry.bodyConfirmed || base.bodyConfirmed,
   }
+  // Never resume a countdown with missing or malformed required ticks.
+  const active = entry.deadline !== null && entry.deadline > now && canSend(model, state)
+  return { state, deadline: active ? entry.deadline : null, delaySeconds: entry.delaySeconds }
 }
 
 export function clearProgress(
   fingerprint: string,
-  storage: StorageLike = window.localStorage,
+  storage: StorageLike = browserStorage,
   now = Date.now(),
 ): void {
   const registry = readRegistry(storage, now)
@@ -222,7 +241,7 @@ export function clearProgress(
 export function isCountdownActive(
   fingerprint: string,
   now = Date.now(),
-  storage: StorageLike = window.localStorage,
+  storage: StorageLike = browserStorage,
 ): boolean {
   const entry = readRegistry(storage, now)[fingerprint]
   return entry?.deadline != null && entry.deadline > now
@@ -240,7 +259,7 @@ export function isCountdownActive(
  */
 export function listWaiting(
   now = Date.now(),
-  storage: StorageLike = window.localStorage,
+  storage: StorageLike = browserStorage,
 ): WaitingReview[] {
   return Object.values(readRegistry(storage, now))
     .filter(
@@ -257,7 +276,7 @@ export function listWaiting(
 }
 
 /** How many messages are waiting to send right now. */
-export function countWaiting(now = Date.now(), storage: StorageLike = window.localStorage): number {
+export function countWaiting(now = Date.now(), storage: StorageLike = browserStorage): number {
   return listWaiting(now, storage).length
 }
 

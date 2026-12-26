@@ -168,3 +168,22 @@ describe("manifest version", () => {
     expect(version).toBe(`${packageJson.version}.0`)
   })
 })
+
+describe("Smart Alerts wiring", () => {
+  it("binds the send event and the review action to their runtime pages", () => {
+    expect(matchAll(/<LaunchEvent\b[^>]*Type="OnMessageSend"[^>]*FunctionName="([^"]+)"/g)).toEqual(
+      ["onMessageSendHandler"],
+    )
+    const button = /<Control\b[^>]*id="ReviewPaneButton"[^>]*>([\s\S]*?)<\/Control>/.exec(
+      manifest,
+    )?.[1]
+    expect(button).toContain('xsi:type="ShowTaskpane"')
+    expect(button).toContain('resid="Taskpane.Url"')
+    expect(manifest).toContain(
+      'id="Taskpane.Url" DefaultValue="https://localhost:3000/taskpane.html"',
+    )
+    expect(manifest).toContain(
+      'id="WebViewRuntime.Url" DefaultValue="https://localhost:3000/commands.html"',
+    )
+  })
+})

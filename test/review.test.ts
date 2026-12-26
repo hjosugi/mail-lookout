@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { defaultConfig } from "@/config/defaults"
 import type { Config } from "@/config/types"
-import { buildReviewModel, canSend, initialReviewState } from "@/domain/review"
+import { buildReviewModel, canSend, initialReviewState, withIndex } from "@/domain/review"
 import type { ReviewModel } from "@/domain/review"
 import type { Attachment, FieldRecipient, MessageSnapshot } from "@/domain/types"
 
@@ -159,6 +159,39 @@ describe("canSend", () => {
     const model = modelWith({}, config({ sendDelaySeconds: 0 }))
     const state = initialReviewState(model)
     expect(canSend(model, state)).toBe(false)
+  })
+
+  it("requires a populated subject only when opted in and does not warn that it is empty", () => {
+    const cfg = config({ requireBodyConfirmation: false, requireSubjectConfirmation: true })
+    const model = modelWith({ subject: "Order 42" }, cfg)
+    expect(model.warnings).toEqual([])
+    const state = initialReviewState(model)
+    expect(canSend(model, state)).toBe(false)
+    expect(canSend(model, { ...state, subjectConfirmed: true })).toBe(true)
+    const blank = modelWith({ subject: " " }, cfg)
+    expect(blank.warnings.map(warning => warning.kind)).toEqual(["emptySubject"])
+    expect(blank.requireSubjectConfirmation).toBe(true)
+  })
+
+  it.each([internal, externalA])("requires every custom check for $displayName", recipient => {
+    const model = modelWith(
+      { recipients: [recipient] },
+      config({
+        customChecks: ["Dates", "Prices"],
+        requireRecipientConfirmation: false,
+        requireBodyConfirmation: false,
+      }),
+    )
+    const state = initialReviewState(model)
+    expect(canSend(model, state)).toBe(false)
+    const partial = withIndex(state.confirmedCustomChecks, 1, true)
+    expect(canSend(model, { ...state, confirmedCustomChecks: partial })).toBe(false)
+    const full = withIndex(partial, 0, true)
+    expect(canSend(model, { ...state, confirmedCustomChecks: full })).toBe(true)
+    expect(canSend(model, { ...state, confirmedCustomChecks: withIndex(full, 1, false) })).toBe(
+      false,
+    )
+    expect(state.confirmedCustomChecks.size).toBe(0)
   })
 
   it("allows an empty subject after explicit confirmation", () => {

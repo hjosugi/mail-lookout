@@ -1,10 +1,16 @@
 import { defaultConfig } from "../config/defaults"
+import {
+  MAX_CUSTOM_CHECKS,
+  MAX_CUSTOM_CHECK_LENGTH,
+  parseCustomChecks,
+} from "../config/customChecks"
 import { delayMinutesToSeconds, secondsToDelayMinutes } from "../config/delayMinutes"
 import { normalizeEmailAddress } from "../domain/recipients"
-import { buildReviewModel, canSend, initialReviewState } from "../domain/review"
+import { buildReviewModel, canSend, initialReviewState, withIndex } from "../domain/review"
 import type { ReviewModel, ReviewState } from "../domain/review"
 import type { Attachment, FieldRecipient, MessageSnapshot, RecipientField } from "../domain/types"
-import { getMessages } from "../i18n/catalog"
+import { getMessages, resolveLocale, supportedLocales } from "../i18n/catalog"
+import { formatRemaining } from "../i18n/duration"
 import type { LocaleTag } from "../i18n/catalog"
 import { renderDialog } from "../dialog/render"
 import { taskPaneMessages } from "../dialog/taskPaneView"
@@ -15,19 +21,17 @@ import {
   saveProgress,
 } from "../office/reviewProgress"
 import { snapshotFingerprint } from "../office/smartAlert"
-import { getEmulatorMessages } from "./messages"
+import { getEmulatorMessages, simulatorLabels, type ScenarioId } from "./messages"
 import "./emulator.css"
 
 interface Scenario {
-  readonly id: string
-  readonly label: string
+  readonly id: ScenarioId
   readonly snapshot: MessageSnapshot
 }
 
 const scenarios: readonly Scenario[] = [
   {
     id: "multiple-recipients",
-    label: "Multiple recipients (To/Cc/Bcc)",
     snapshot: {
       subject: "Quarterly forecast review",
       body: "Hi team,\n\nPlease see attached forecast before the 15:00 review.\n\nRegards,\nMail Lookout",
@@ -43,7 +47,6 @@ const scenarios: readonly Scenario[] = [
   },
   {
     id: "external-attachment",
-    label: "External recipient with attachment",
     snapshot: {
       subject: "Quarterly forecast review",
       body: "Hi team,\n\nPlease see attached forecast before the 15:00 review.\n\nRegards,\nMail Lookout",
@@ -57,7 +60,6 @@ const scenarios: readonly Scenario[] = [
   },
   {
     id: "forgotten-attachment",
-    label: "Forgotten attachment warning",
     snapshot: {
       subject: "Contract draft",
       body: "添付ファイルをご確認ください。\n問題なければ本日中に送付します。",
@@ -68,7 +70,6 @@ const scenarios: readonly Scenario[] = [
   },
   {
     id: "internal-clean",
-    label: "Internal message",
     snapshot: {
       subject: "Weekly sync notes",
       body: "Today's notes are in the shared workspace. No customer data included.",
@@ -79,7 +80,6 @@ const scenarios: readonly Scenario[] = [
   },
   {
     id: "empty-draft",
-    label: "Empty draft",
     snapshot: {
       subject: "",
       body: "",
@@ -220,13 +220,17 @@ function snapshotFromForm(): MessageSnapshot {
   }
 }
 
-function configFromForm() {
+function configFromForm(customChecks: string[]) {
   return {
     ...defaultConfig,
+    // The sample sender and the "Internal message" scenario use example.com.
+    internalDomains: [...defaultConfig.internalDomains, "example.com"],
     sendDelaySeconds: delayMinutesToSeconds(query<HTMLInputElement>("#emu-delay").value),
     requireRecipientConfirmation: query<HTMLInputElement>("#emu-require-recipients").checked,
     requireAttachmentConfirmation: query<HTMLInputElement>("#emu-require-attachments").checked,
+    requireSubjectConfirmation: query<HTMLInputElement>("#emu-require-subject").checked,
     requireBodyConfirmation: query<HTMLInputElement>("#emu-require-body").checked,
+    customChecks,
     fallbackLocale: query<HTMLSelectElement>("#emu-locale").value as LocaleTag,
   }
 }
@@ -250,13 +254,6 @@ function stopTimer(): void {
 /** Clear the auto-dismiss timer for a terminal toast. */
 function setStatus(text: string): void {
   query<HTMLElement>("#emu-status").textContent = text
-}
-
-/** Format a remaining duration as "M:SS" once past a minute, else "Ns". */
-function formatCountdown(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return minutes > 0 ? `${minutes}:${String(seconds).padStart(2, "0")}` : `${seconds}s`
 }
 
 /**
@@ -299,7 +296,7 @@ function refreshWaiting(): void {
     const meta = document.createElement("span")
     meta.className = "so-waiting-meta"
     const secs = Math.max(0, Math.ceil((item.deadline - now) / 1000))
-    meta.textContent = `${messages.waiting.recipients(item.recipientCount)} · ${messages.waiting.remaining(formatCountdown(secs))}`
+    meta.textContent = `${messages.waiting.recipients(item.recipientCount)} · ${messages.waiting.remaining(formatRemaining(secs, currentLocale()))}`
     row.append(name, meta)
     list.append(row)
   }
@@ -419,7 +416,7 @@ function startMini(
   const show = (): void => {
     const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
     renderMini(
-      emu.mini.holding(formatCountdown(remaining)),
+      emu.mini.holding(formatRemaining(remaining, locale)),
       [
         {
           label: emu.mini.backToReview,
@@ -476,23 +473,17 @@ function openReview(model: ReviewModel, locale: LocaleTag, fingerprint: string):
     messages,
     {
       onRecipientToggle(index, checked) {
-        const next = new Set(state.confirmedRecipients)
-        if (checked) {
-          next.add(index)
-        } else {
-          next.delete(index)
+        state = {
+          ...state,
+          confirmedRecipients: withIndex(state.confirmedRecipients, index, checked),
         }
-        state = { ...state, confirmedRecipients: next }
         handle.setSendEnabled(canSend(model, state))
       },
       onAttachmentToggle(index, checked) {
-        const next = new Set(state.confirmedAttachments)
-        if (checked) {
-          next.add(index)
-        } else {
-          next.delete(index)
+        state = {
+          ...state,
+          confirmedAttachments: withIndex(state.confirmedAttachments, index, checked),
         }
-        state = { ...state, confirmedAttachments: next }
         handle.setSendEnabled(canSend(model, state))
       },
       onSubjectToggle(checked) {
@@ -501,6 +492,13 @@ function openReview(model: ReviewModel, locale: LocaleTag, fingerprint: string):
       },
       onBodyToggle(checked) {
         state = { ...state, bodyConfirmed: checked }
+        handle.setSendEnabled(canSend(model, state))
+      },
+      onCustomToggle(index, checked) {
+        state = {
+          ...state,
+          confirmedCustomChecks: withIndex(state.confirmedCustomChecks, index, checked),
+        }
         handle.setSendEnabled(canSend(model, state))
       },
       onDelayChange(seconds) {
@@ -526,11 +524,23 @@ function openReview(model: ReviewModel, locale: LocaleTag, fingerprint: string):
 }
 
 function runReview(): void {
-  const config = configFromForm()
+  const input = query<HTMLTextAreaElement>("#emu-custom-checks")
+  const checks = parseCustomChecks(input.value)
+  if (!checks) {
+    input.setCustomValidity(
+      getMessages(currentLocale()).settings.customChecksLimit(
+        MAX_CUSTOM_CHECKS,
+        MAX_CUSTOM_CHECK_LENGTH,
+      ),
+    )
+    input.reportValidity()
+    return
+  }
+  const config = configFromForm(checks)
   const snapshot = snapshotFromForm()
   const model = buildReviewModel(snapshot, config)
   setStatus(getEmulatorMessages(config.fallbackLocale).status.reviewing)
-  openReview(model, config.fallbackLocale, snapshotFingerprint(snapshot))
+  openReview(model, config.fallbackLocale, snapshotFingerprint(snapshot, model))
 }
 
 function renderShell(): void {
@@ -541,71 +551,70 @@ function renderShell(): void {
       <section class="ml-panel ml-form-panel" aria-labelledby="emu-title">
         <header class="ml-header">
           <div>
-            <p class="ml-kicker">Local emulator</p>
+            <p class="ml-kicker" id="emu-name"></p>
             <h1 id="emu-title">Mail Lookout</h1>
           </div>
-          <button id="emu-review" class="ml-primary" type="button">Review send</button>
+          <button id="emu-review" class="ml-primary" type="button"></button>
         </header>
 
         <div class="ml-grid">
           <label>
-            Scenario
+            <span id="emu-scenario-label"></span>
             <select id="emu-scenario"></select>
           </label>
           <label>
-            Locale
-            <select id="emu-locale">
-              <option value="en">English</option>
-              <option value="ja">日本語</option>
-            </select>
+            <span id="emu-locale-label"></span>
+            <select id="emu-locale"></select>
           </label>
           <label>
-            Delay minutes
+            <span id="emu-delay-label"></span>
             <input id="emu-delay" type="number" min="0" max="60" step="0.1" value="${secondsToDelayMinutes(defaultConfig.sendDelaySeconds)}" />
           </label>
         </div>
 
         <fieldset class="ml-checks">
-          <legend>Required confirmations</legend>
-          <label><input id="emu-require-recipients" type="checkbox" checked /> Recipients (each)</label>
-          <label><input id="emu-require-attachments" type="checkbox" checked /> Attachments (each)</label>
-          <label><input id="emu-require-body" type="checkbox" checked /> Body</label>
+          <legend id="emu-checks-label"></legend>
+          <label><input id="emu-require-recipients" type="checkbox" checked /><span id="emu-require-recipients-label"></span></label>
+          <label><input id="emu-require-attachments" type="checkbox" checked /><span id="emu-require-attachments-label"></span></label>
+          <label><input id="emu-require-subject" type="checkbox" /><span id="emu-require-subject-label"></span></label>
+          <label><input id="emu-require-body" type="checkbox" checked /><span id="emu-require-body-label"></span></label>
         </fieldset>
 
         <label>
-          Subject
+          <span id="emu-custom-checks-label"></span>
+          <textarea id="emu-custom-checks" rows="4"></textarea>
+        </label>
+        <label>
+          <span id="emu-subject-label"></span>
           <input id="emu-subject" type="text" />
         </label>
-        <p class="ml-hint">
-          Recipients: one per line, or separated by <code>,</code> or <code>;</code>. Use
-          <code>Name &lt;email&gt;</code> or a bare address.
-        </p>
+        <p id="emu-hint" class="ml-hint"></p>
         <label>
-          To
+          <span id="emu-to-label"></span>
           <textarea id="emu-to" rows="3" spellcheck="false" placeholder="Aki Tanaka &lt;aki@example.com&gt;"></textarea>
         </label>
         <label>
-          Cc
+          <span id="emu-cc-label"></span>
           <textarea id="emu-cc" rows="2" spellcheck="false" placeholder="jordan@partner.test; sora@vendor.test"></textarea>
         </label>
         <label>
-          Bcc
+          <span id="emu-bcc-label"></span>
           <textarea id="emu-bcc" rows="2" spellcheck="false" placeholder="review@client.test"></textarea>
         </label>
         <label>
-          Attachments
+          <span id="emu-attachments-label"></span>
           <textarea id="emu-attachments" rows="3" spellcheck="false" placeholder="proposal.pdf, 120000"></textarea>
         </label>
         <label>
-          Body
+          <span id="emu-body-label"></span>
           <textarea id="emu-body" class="ml-body-input" rows="8"></textarea>
         </label>
       </section>
 
       <section class="ml-panel ml-preview-panel" aria-labelledby="emu-preview-title">
         <header class="ml-preview-header">
-          <h2 id="emu-preview-title">Result</h2>
-          <div id="emu-status" class="ml-status" role="status">Ready.</div>
+          <h2 id="emu-preview-title"></h2>
+          <div id="emu-status" class="ml-status" role="status"></div>
         </header>
         <div id="emu-waiting" class="so-waiting" hidden></div>
         <div class="ml-result-body" id="emu-result-body"></div>
@@ -614,14 +623,54 @@ function renderShell(): void {
 
   `
 
-  const scenarioSelect = query<HTMLSelectElement>("#emu-scenario")
-  for (const scenario of scenarios) {
-    const option = document.createElement("option")
-    option.value = scenario.id
-    option.textContent = scenario.label
-    scenarioSelect.append(option)
+  const localeSelect = query<HTMLSelectElement>("#emu-locale")
+  for (const tag of supportedLocales) {
+    const option = new Option(simulatorLabels[tag].name, tag)
+    option.lang = tag
+    localeSelect.add(option)
   }
+  localeSelect.value = resolveLocale(navigator.language, defaultConfig.fallbackLocale)
+  const scenarioSelect = query<HTMLSelectElement>("#emu-scenario")
+  for (const scenario of scenarios) scenarioSelect.add(new Option("", scenario.id))
+  const custom = query<HTMLTextAreaElement>("#emu-custom-checks")
 
+  function localize(): void {
+    const locale = currentLocale()
+    const m = getMessages(locale)
+    const labels = simulatorLabels[locale]
+    document.documentElement.lang = locale
+    document.title = `Mail Lookout — ${labels.emulator}`
+    const text = (id: string, value: string): void => {
+      query<HTMLElement>("#emu-" + id).textContent = value
+    }
+    text("name", labels.emulator)
+    text("review", labels.review)
+    text("scenario-label", labels.scenario)
+    text("locale-label", labels.language)
+    text("delay-label", `${m.dialog.delayLabel} (${m.dialog.delayUnitMinutes})`)
+    text("checks-label", m.settings.checksLabel)
+    text("require-recipients-label", m.settings.requireRecipients)
+    text("require-attachments-label", m.settings.requireAttachments)
+    text("require-subject-label", m.settings.requireSubject)
+    text("require-body-label", m.settings.requireBody)
+    text("custom-checks-label", m.sections.customChecks)
+    text("subject-label", m.sections.subject)
+    text("to-label", m.fields.to)
+    text("cc-label", m.fields.cc)
+    text("bcc-label", m.fields.bcc)
+    text("hint", labels.hint)
+    text("attachments-label", m.sections.attachments)
+    text("body-label", m.sections.body)
+    text("preview-title", labels.result)
+    for (const [index, scenario] of scenarios.entries()) {
+      const option = scenarioSelect.options.item(index)
+      if (option) option.text = labels.scenarios[scenario.id]
+    }
+    custom.placeholder = m.settings.customChecksExample
+    custom.setCustomValidity("")
+    setStatus(labels.ready)
+  }
+  localize()
   scenarioSelect.value = initialScenario.id
   fillForm(initialScenario.snapshot)
   renderDraft()
@@ -637,7 +686,6 @@ function renderShell(): void {
     }
     return undefined
   })
-  setStatus(getEmulatorMessages(currentLocale()).status.ready)
 
   scenarioSelect.addEventListener("change", () => {
     const selected = scenarios.find(scenario => scenario.id === scenarioSelect.value)
@@ -648,7 +696,13 @@ function renderShell(): void {
     }
   })
   query<HTMLButtonElement>("#emu-review").addEventListener("click", runReview)
-  query<HTMLSelectElement>("#emu-locale").addEventListener("change", renderDraft)
+  custom.addEventListener("input", () => custom.setCustomValidity(""))
+  localeSelect.addEventListener("change", () => {
+    stopTimer()
+    localize()
+    renderDraft()
+    refreshWaiting()
+  })
   for (const selector of ["#emu-subject", "#emu-to", "#emu-cc", "#emu-bcc", "#emu-attachments"]) {
     query<HTMLElement>(selector).addEventListener("input", updateDraftSummary)
   }

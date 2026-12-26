@@ -13,6 +13,7 @@ import {
   saveProgress,
 } from "@/office/reviewProgress"
 import type { StorageLike, WaitingDisplay } from "@/office/reviewProgress"
+import { snapshotFingerprint } from "@/office/smartAlert"
 
 class MemoryStorage implements StorageLike {
   readonly values = new Map<string, string>()
@@ -53,19 +54,41 @@ function progressState(): ReviewState {
 describe("review progress persistence", () => {
   it("round-trips the checked state and the countdown deadline", () => {
     const storage = new MemoryStorage()
-    saveProgress("fp1", { state: progressState(), deadline: 1234 }, display, storage)
+    saveProgress("fp1", { state: progressState(), deadline: 1234 }, display, storage, 1000)
 
-    const loaded = loadProgress(model, "fp1", storage)
+    const loaded = loadProgress(model, "fp1", storage, 1001)
     expect(loaded?.deadline).toBe(1234)
     expect([...(loaded?.state.confirmedRecipients ?? [])].sort()).toEqual([0, 1])
     expect([...(loaded?.state.confirmedAttachments ?? [])]).toEqual([0])
     expect(loaded?.state.bodyConfirmed).toBe(true)
   })
 
+  it("restores custom ticks only for the same checklist and never resumes an incomplete review", () => {
+    const storage = new MemoryStorage()
+    const custom = { ...model, customChecks: ["Dates", "Quantities"] }
+    const key = snapshotFingerprint(snapshot, custom)
+    const state = { ...progressState(), confirmedCustomChecks: new Set([1]) }
+    saveProgress(key, { state, deadline: 1234 }, display, storage, 1000)
+    expect(loadProgress(custom, key, storage, 1000)).toEqual({ state, deadline: null })
+    const complete = { ...state, confirmedCustomChecks: new Set([0, 1]) }
+    saveProgress(key, { state: complete, deadline: 1234 }, display, storage, 1000)
+    expect(loadProgress(custom, key, storage, 1000)?.deadline).toBe(1234)
+    for (const changed of [
+      { ...custom, customChecks: ["Dates", "Prices"] },
+      { ...custom, customChecks: ["Quantities", "Dates"] },
+      { ...custom, requireSubjectConfirmation: true },
+      model,
+    ]) {
+      expect(
+        loadProgress(changed, snapshotFingerprint(snapshot, changed), storage, 1000),
+      ).toBeNull()
+    }
+  })
+
   it("keeps a separate slot per message, so one does not clobber another", () => {
     const storage = new MemoryStorage()
     saveProgress("a", { state: progressState(), deadline: 5000 }, display, storage, 1000)
-    saveProgress("b", { state: initialReviewState(model), deadline: 6000 }, display, storage, 1000)
+    saveProgress("b", { state: progressState(), deadline: 6000 }, display, storage, 1000)
 
     expect(loadProgress(model, "a", storage, 1000)?.deadline).toBe(5000)
     expect([...(loadProgress(model, "a", storage, 1000)?.state.confirmedRecipients ?? [])]).toEqual(
@@ -96,11 +119,11 @@ describe("review progress persistence", () => {
 
   it("clears only the given message's slot", () => {
     const storage = new MemoryStorage()
-    saveProgress("fp1", { state: progressState(), deadline: 1 }, display, storage)
-    saveProgress("fp2", { state: progressState(), deadline: 2 }, display, storage)
-    clearProgress("fp1", storage)
-    expect(loadProgress(model, "fp1", storage)).toBeNull()
-    expect(loadProgress(model, "fp2", storage)?.deadline).toBe(2)
+    saveProgress("fp1", { state: progressState(), deadline: 1 }, display, storage, 0)
+    saveProgress("fp2", { state: progressState(), deadline: 2 }, display, storage, 0)
+    clearProgress("fp1", storage, 0)
+    expect(loadProgress(model, "fp1", storage, 0)).toBeNull()
+    expect(loadProgress(model, "fp2", storage, 0)?.deadline).toBe(2)
   })
 
   it("drops entries untouched past the time-to-live", () => {
@@ -179,5 +202,45 @@ describe("waiting list", () => {
       )
     }
     expect(countWaiting(1000, storage)).toBe(MAX_PENDING_REVIEWS)
+  })
+})
+
+describe("interrupted countdowns", () => {
+  it("keeps completed ticks but requires a fresh Send after the deadline", () => {
+    const storage = new MemoryStorage()
+    saveProgress("fp", { state: progressState(), deadline: 2000 }, display, storage, 1000)
+    expect(loadProgress(model, "fp", storage, 1999)?.deadline).toBe(2000)
+    for (const now of [2000, 2001, 3600000]) {
+      expect(loadProgress(model, "fp", storage, now)).toEqual({
+        state: progressState(),
+        deadline: null,
+      })
+    }
+    expect(countWaiting(6999, storage)).toBe(1)
+    expect(countWaiting(7000, storage)).toBe(0)
+  })
+
+  it("ignores unreadable storage and malformed entries without blocking a fresh review", () => {
+    const storage = new MemoryStorage()
+    for (const raw of [
+      "{",
+      "null",
+      "0",
+      '{"fp":null}',
+      '{"fp":{"fingerprint":"other"}}',
+      '{"fp":{"fingerprint":"fp","updatedAt":3000,"deadline":9999}}',
+    ]) {
+      storage.setItem("mail-lookout:pending-reviews", raw)
+      expect(loadProgress(model, "fp", storage, 1000)).toBeNull()
+      expect(listWaiting(1000, storage)).toEqual([])
+    }
+    const unavailable = () => {
+      throw new Error("Blocked")
+    }
+    const blocked = { getItem: unavailable, setItem: unavailable, removeItem: unavailable }
+    expect(loadProgress(model, "fp", blocked, 1000)).toBeNull()
+    expect(() =>
+      saveProgress("fp", { state: progressState(), deadline: null }, display, blocked),
+    ).not.toThrow()
   })
 })

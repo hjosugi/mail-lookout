@@ -1,6 +1,6 @@
 {
   "name": "mail-lookout",
-  "version": "1.1.17",
+  "version": "1.2.0",
   "description": "A send-confirmation add-in for the new Outlook. It uses Smart Alerts to help prevent misdelivery.",
   "keywords": [
     "email",
@@ -35,6 +35,7 @@
     "format:check": "oxfmt --check .",
     "icons": "bun scripts/make-icons.js",
     "test": "vitest run",
+    "test:browser": "node --test test/browser/*.test.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "heartbeat": "bun scripts/heartbeat.js",
@@ -47,7 +48,7 @@
     "release:tag": "bun scripts/release-tag.js",
     "prepare": "git config core.hooksPath .githooks",
     "check": "oxlint . && oxfmt --check . && bun run typecheck && bun run test:coverage && bun run build",
-    "check:publish": "bun run check && bun run validate && bun run heartbeat",
+    "check:publish": "bun run check && bun run test:browser && bun run validate && bun run heartbeat",
     "graphify:setup": "sh scripts/graphify.sh setup",
     "graphify:update": "sh scripts/graphify.sh update"
   },
@@ -62,6 +63,7 @@
     "office-addin-manifest": "^2.1.6",
     "oxfmt": "^0.57.0",
     "oxlint": "^1.89.0",
+    "playwright-core": "1.66.1",
     "typescript": "^6.0.3",
     "vite": "^8.3.5",
     "vitest": "^4.1.12",

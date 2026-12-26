@@ -40,15 +40,20 @@ export function promisify<T>(
   call: (callback: (result: Office.AsyncResult<T>) => void) => void,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    // Outlook occasionally never calls back. Let the caller block the send
+    // and show an error while the event runtime is still alive.
+    const timeout = setTimeout(() => reject(new Error("Outlook did not respond")), 5000)
     try {
       call(result => {
-        if (result.status === Office.AsyncResultStatus.Succeeded) {
+        clearTimeout(timeout)
+        if (result?.status === Office.AsyncResultStatus.Succeeded) {
           resolve(result.value)
         } else {
-          reject(new OfficeAsyncError(result.error))
+          reject(new OfficeAsyncError(result?.error))
         }
       })
     } catch (error) {
+      clearTimeout(timeout)
       reject(error)
     }
   })

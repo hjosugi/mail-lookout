@@ -55,7 +55,7 @@ describe("configSchema", () => {
   })
 
   it("rejects an unknown fallback locale", () => {
-    expect(configSchema.safeParse({ ...defaultConfig, fallbackLocale: "de" }).success).toBe(false)
+    expect(configSchema.safeParse({ ...defaultConfig, fallbackLocale: "xx" }).success).toBe(false)
   })
 
   it("rejects an empty internal-domain list", () => {

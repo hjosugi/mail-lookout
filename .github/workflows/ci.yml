@@ -39,6 +39,9 @@ jobs:
         env:
           ADDIN_HOST_URL: https://avishaikofun.com
 
+      - name: Test built Outlook pages in a browser
+        run: bun run test:browser
+
       # The deploy job publishes exactly these bytes instead of rebuilding,
       # so what reaches the host is what the checks above passed on.
       - name: Upload the build

@@ -9,6 +9,12 @@
  */
 
 :root {
+  --so-type-badge: 0.6875rem;
+  --so-type-caption: 0.75rem;
+  --so-type-label: 0.8125rem;
+  --so-type-body: 0.875rem;
+  --so-type-title: 1rem;
+  --so-type-heading: 1.25rem;
   --so-bg: #ffffff;
   --so-fg: #242424;
   --so-fg-muted: #616161;
@@ -25,7 +31,7 @@
   --so-badge-bg: #eef2f6;
   --so-badge-fg: #424f5e;
   --so-disabled-bg: #f0f0f0;
-  --so-disabled-fg: #a6a6a6;
+  --so-disabled-fg: #616161;
   --so-focus: #0f6cbd;
 }
 
@@ -47,7 +53,7 @@
     --so-badge-bg: #333a42;
     --so-badge-fg: #c5d0db;
     --so-disabled-bg: #2e2e2e;
-    --so-disabled-fg: #6b6b6b;
+    --so-disabled-fg: #adadad;
     --so-focus: #479ef5;
   }
 }
@@ -65,7 +71,7 @@ body {
     BlinkMacSystemFont,
     system-ui,
     sans-serif;
-  font-size: 14px;
+  font-size: var(--so-type-body);
   line-height: 1.5;
   color: var(--so-fg);
   background: var(--so-bg);
@@ -84,14 +90,14 @@ body {
 
 .so-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--so-type-title);
   font-weight: 600;
 }
 
 .so-intro {
   margin: 4px 0 0;
   color: var(--so-fg-muted);
-  font-size: 12px;
+  font-size: var(--so-type-caption);
 }
 
 .so-body-content {
@@ -113,7 +119,7 @@ body {
 .so-warning {
   margin: 0;
   padding: 2px 0;
-  font-size: 13px;
+  font-size: var(--so-type-label);
 }
 
 .so-warning + .so-warning {
@@ -128,7 +134,7 @@ body {
 
 .so-section-title {
   margin: 0 0 3px;
-  font-size: 12px;
+  font-size: var(--so-type-caption);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -146,7 +152,7 @@ body {
 }
 
 .so-field-label {
-  font-size: 12px;
+  font-size: var(--so-type-caption);
   font-weight: 600;
   color: var(--so-fg-muted);
   margin-bottom: 4px;
@@ -179,14 +185,14 @@ body {
 
 .so-recipient-email {
   color: var(--so-fg-muted);
-  font-size: 13px;
+  font-size: var(--so-type-label);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .so-badge {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--so-type-badge);
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 10px;
@@ -201,15 +207,17 @@ body {
 
 .so-confirm-hint {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: var(--so-type-caption);
   color: var(--so-fg-muted);
 }
 
 /* Base label style, kept above the more specific check-row rules
    below so specificity stays ascending. */
 .so-check-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--so-type-label);
   word-break: break-word;
 }
 
@@ -220,6 +228,11 @@ body {
   /* Pin the checkbox to the first text line so it stays aligned with the
      name even when the label wraps to a second line. */
   align-items: flex-start;
+}
+
+.so-recipient-check {
+  /* Keep the checkbox with the first line. The label wraps internally. */
+  flex-wrap: nowrap;
 }
 
 .so-attachment-check {
@@ -253,6 +266,7 @@ body {
 
 .so-attachment-check > .so-check-label {
   display: flex;
+  flex-wrap: wrap;
   flex-direction: row;
   align-items: baseline;
   justify-content: space-between;
@@ -280,13 +294,13 @@ body {
 
 .so-attachment-name {
   font-weight: 500;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .so-attachment-size {
   flex: 0 0 auto;
   color: var(--so-fg-muted);
-  font-size: 12px;
+  font-size: var(--so-type-caption);
 }
 
 .so-subject {
@@ -331,7 +345,7 @@ body {
 }
 
 .so-check input[type="checkbox"] {
-  margin-top: 3px;
+  margin: 2px 0 0;
   width: 16px;
   height: 16px;
   accent-color: var(--so-accent);
@@ -341,9 +355,7 @@ body {
 .so-footer {
   flex: 0 0 auto;
   display: flex;
-  /* Keep the delay control and the send button on one row even when the
-     pane is narrow; the delay label truncates rather than wrapping. */
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -356,8 +368,8 @@ body {
   display: flex;
   gap: 8px;
   margin-left: auto;
-  /* Don't let the button shrink; the delay label gives up space instead. */
-  flex: 0 0 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .so-taskpane-status {
@@ -365,7 +377,7 @@ body {
   padding: 10px 14px;
   color: var(--so-accent);
   border-top: 1px solid var(--so-border);
-  font-size: 13px;
+  font-size: var(--so-type-label);
   font-weight: 600;
 }
 
@@ -374,7 +386,7 @@ body {
   margin: 0;
   padding: 0 14px 10px;
   color: var(--so-fg-muted);
-  font-size: 12px;
+  font-size: var(--so-type-caption);
 }
 
 /* The Settings task pane. */
@@ -403,7 +415,7 @@ body {
 
 .so-first-run-title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--so-type-heading);
   line-height: 1.25;
   font-weight: 600;
 }
@@ -411,7 +423,7 @@ body {
 .so-first-run-value {
   margin: -6px 0 0;
   color: var(--so-fg-muted);
-  font-size: 14px;
+  font-size: var(--so-type-body);
 }
 
 .so-first-run-features {
@@ -436,7 +448,7 @@ body {
 
 .so-first-run-section-title {
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: var(--so-type-body);
   font-weight: 600;
 }
 
@@ -444,7 +456,7 @@ body {
 .so-first-run-limit,
 .so-first-run-privacy {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--so-type-caption);
 }
 
 .so-first-run-limit {
@@ -460,7 +472,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
-  font-size: 12px;
+  font-size: var(--so-type-caption);
 }
 
 .so-first-run-link {
@@ -474,14 +486,14 @@ body {
 
 .so-set-title {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--so-type-title);
   font-weight: 600;
 }
 
 .so-set-intro {
   margin: -6px 0 0;
   color: var(--so-fg-muted);
-  font-size: 12px;
+  font-size: var(--so-type-caption);
 }
 
 .so-set-field {
@@ -491,13 +503,13 @@ body {
 }
 
 .so-set-label {
-  font-size: 13px;
+  font-size: var(--so-type-label);
   font-weight: 600;
 }
 
 .so-set-hint {
   color: var(--so-fg-muted);
-  font-size: 12px;
+  font-size: var(--so-type-caption);
 }
 
 .so-set-input {
@@ -508,6 +520,15 @@ body {
   border: 1px solid var(--so-border);
   border-radius: 6px;
   padding: 7px 8px;
+}
+
+.so-set-input::placeholder {
+  color: var(--so-fg-muted);
+  opacity: 1;
+}
+
+textarea.so-set-input {
+  resize: vertical;
 }
 
 .so-set-input:focus-visible {
@@ -523,7 +544,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--so-type-label);
   /* The label sits between the group heading and its hint, so it keeps
      the row height rather than the tighter .so-set-field gap. */
   padding: 2px 0;
@@ -531,6 +552,8 @@ body {
 
 .so-set-toggle input {
   flex: none;
+  width: 16px;
+  height: 16px;
   margin: 0;
   accent-color: var(--so-accent);
 }
@@ -545,6 +568,7 @@ body {
 }
 
 .so-set-actions {
+  flex-wrap: wrap;
   display: flex;
   gap: 8px;
 }
@@ -552,12 +576,12 @@ body {
 .so-set-status {
   margin: 0;
   min-height: 1.2em;
-  font-size: 13px;
+  font-size: var(--so-type-label);
   font-weight: 600;
   color: var(--so-accent);
 }
 
-.so-set-status.so-set-error {
+.so-set-error {
   color: var(--so-external-fg);
 }
 
@@ -587,16 +611,13 @@ body {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--so-type-caption);
   color: var(--so-fg-muted);
 }
 
-/* The label is the only part that gives up space when the pane is narrow. */
 .so-delay-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .so-delay-input {
@@ -605,7 +626,7 @@ body {
      digit isn't clipped (3.4em was too narrow). */
   width: 4.4em;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--so-type-label);
   color: var(--so-fg);
   background: var(--so-bg);
   border: 1px solid var(--so-border);
@@ -624,7 +645,7 @@ body {
 
 .so-button {
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--so-type-body);
   font-weight: 600;
   padding: 8px 16px;
   border-radius: 6px;
@@ -686,7 +707,7 @@ body {
 
 .so-waiting-title {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--so-type-caption);
   font-weight: 600;
   color: var(--so-fg-muted);
 }
@@ -705,7 +726,7 @@ body {
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--so-type-label);
 }
 
 .so-waiting-subject {
@@ -717,7 +738,7 @@ body {
 .so-waiting-meta {
   flex-shrink: 0;
   color: var(--so-fg-muted);
-  font-size: 12px;
+  font-size: var(--so-type-caption);
   font-variant-numeric: tabular-nums;
 }
 

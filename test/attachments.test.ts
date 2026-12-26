@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { defaultConfig } from "@/config/defaults"
 import {
   detectForgottenAttachment,
   mentionsAttachment,
@@ -31,6 +32,25 @@ describe("realAttachments", () => {
 describe("mentionsAttachment", () => {
   it("matches a keyword case-insensitively", () => {
     expect(mentionsAttachment("Please see the ATTACHED file", ["attached"])).toBe(true)
+  })
+
+  it.each([
+    "随附报价单",
+    "請查看附件",
+    "첨부 자료",
+    "Im Anhang",
+    "Fichier en pièce jointe",
+    "Documentos adjuntos",
+    "Segue em anexo",
+  ])("recognizes attachment mentions in %s regardless of UI language", body => {
+    const mail = snapshot({ body, attachments: [inlineImage] })
+    expect(detectForgottenAttachment(mail, defaultConfig.attachmentKeywords)).toBe(true)
+    expect(
+      detectForgottenAttachment(
+        { ...mail, attachments: [realFile] },
+        defaultConfig.attachmentKeywords,
+      ),
+    ).toBe(false)
   })
 
   it("matches a Japanese keyword", () => {

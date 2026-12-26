@@ -41,6 +41,9 @@ jobs:
         env:
           ADDIN_HOST_URL: https://avishaikofun.com
 
+      - name: Test built Outlook pages in a browser
+        run: bun run test:browser
+
       # Blocking on an invalid manifest, tolerant of the validation service
       # being down. See scripts/validate-manifest.js for why those two cases
       # have to be told apart.

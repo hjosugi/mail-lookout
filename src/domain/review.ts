@@ -55,6 +55,7 @@ export interface ReviewModel {
   readonly bodyPreview: string
   readonly recipients: readonly RecipientView[]
   readonly attachments: readonly AttachmentView[]
+  readonly customChecks: readonly string[]
   /** Unique external addresses, deduplicated across all fields. */
   readonly externalEmails: readonly string[]
   readonly warnings: readonly Warning[]
@@ -104,9 +105,9 @@ export function buildReviewModel(snapshot: MessageSnapshot, config: Config): Rev
   const attachments = realAttachments(snapshot.attachments).map(toAttachmentView)
 
   const warnings: Warning[] = []
-  const requireSubjectConfirmation = config.warnOnEmptySubject && isSubjectEmpty(snapshot)
+  const warnEmpty = config.warnOnEmptySubject && isSubjectEmpty(snapshot)
 
-  if (requireSubjectConfirmation) {
+  if (warnEmpty) {
     warnings.push({ kind: "emptySubject", count: 0 })
   }
   if (detectForgottenAttachment(snapshot, config.attachmentKeywords)) {
@@ -130,10 +131,11 @@ export function buildReviewModel(snapshot: MessageSnapshot, config: Config): Rev
     bodyPreview: bodyPreview(snapshot.body, BODY_PREVIEW_MAX_LENGTH),
     recipients,
     attachments,
+    customChecks: config.customChecks,
     externalEmails,
     warnings,
     sendDelaySeconds,
-    requireSubjectConfirmation,
+    requireSubjectConfirmation: config.requireSubjectConfirmation || warnEmpty,
     requireRecipientConfirmation,
     requireAttachmentConfirmation,
     requireBodyConfirmation,
@@ -152,6 +154,7 @@ export interface ReviewState {
   readonly confirmedRecipients: ReadonlySet<number>
   /** Indices of attachments the user has confirmed one by one. */
   readonly confirmedAttachments: ReadonlySet<number>
+  readonly confirmedCustomChecks: ReadonlySet<number>
   readonly subjectConfirmed: boolean
   readonly bodyConfirmed: boolean
 }
@@ -165,9 +168,21 @@ export function initialReviewState(model: ReviewModel): ReviewState {
   return {
     confirmedRecipients: new Set<number>(),
     confirmedAttachments: new Set<number>(),
+    confirmedCustomChecks: new Set<number>(),
     subjectConfirmed: !model.requireSubjectConfirmation,
     bodyConfirmed: !model.requireBodyConfirmation,
   }
+}
+
+/** Toggle one row without mutating a previously saved review state. */
+export function withIndex(set: ReadonlySet<number>, index: number, checked: boolean): Set<number> {
+  const next = new Set(set)
+  if (checked) {
+    next.add(index)
+  } else {
+    next.delete(index)
+  }
+  return next
 }
 
 /** True when every index from 0 to count-1 is present in the set. */
@@ -207,5 +222,5 @@ export function canSend(model: ReviewModel, state: ReviewState): boolean {
   ) {
     return false
   }
-  return true
+  return allIndicesConfirmed(model.customChecks.length, state.confirmedCustomChecks)
 }

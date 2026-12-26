@@ -38,6 +38,7 @@ export function detectForgottenAttachment(
     return false
   }
   return (
-    mentionsAttachment(snapshot.subject, keywords) || mentionsAttachment(snapshot.body, keywords)
+    mentionsAttachment(snapshot.subject, keywords) ||
+    mentionsAttachment(snapshot.replyBody ?? snapshot.body, keywords)
   )
 }

@@ -29,6 +29,7 @@ export interface Messages {
     readonly attachments: string
     readonly subject: string
     readonly body: string
+    readonly customChecks: string
   }
   readonly fields: {
     readonly to: string
@@ -51,6 +52,7 @@ export interface Messages {
   }
   readonly subject: {
     readonly empty: string
+    readonly confirm: string
     readonly confirmEmpty: string
   }
   readonly warnings: {
@@ -81,6 +83,9 @@ export interface Messages {
     readonly sending: string
     /** Shown when the programmatic send fails. */
     readonly sendFailed: string
+    readonly unconfirmed: string
+    readonly changed: string
+    readonly scheduled: string
     readonly loadFailed: string
   }
   /** One-time onboarding shown before either task pane is used. */
@@ -137,7 +142,11 @@ export interface Messages {
     readonly checksHint: string
     readonly requireRecipients: string
     readonly requireAttachments: string
+    readonly requireSubject: string
     readonly requireBody: string
+    readonly customChecksHint: string
+    readonly customChecksExample: string
+    readonly customChecksLimit: (count: number, length: number) => string
     /** Heading for the strictness control. */
     readonly strictnessLabel: string
     readonly allowSendAnyway: string
@@ -146,6 +155,8 @@ export interface Messages {
     readonly allowSendAnywayLimit: string
     readonly save: string
     readonly saved: string
+    readonly saveFailed: string
+    readonly loadFailed: string
     readonly reset: string
     readonly invalid: string
   }
