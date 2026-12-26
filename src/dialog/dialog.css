@@ -138,6 +138,8 @@ body {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  hyphens: auto;
+  overflow-wrap: anywhere;
   color: var(--so-fg-muted);
 }
 
